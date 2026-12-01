@@ -44,7 +44,7 @@ export class Store {
     const conf = getConfig();
     if (!conf) { this.sb = null; this.user = null; return false; }
     try {
-      this.sb = createClient(conf.url, conf.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+      this.sb = createClient(conf.url, conf.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
       const { data } = await this.sb.auth.getSession();
       this.user = data.session ? data.session.user : null;
     } catch { this.sb = null; this.user = null; }
@@ -54,6 +54,16 @@ export class Store {
   get signedIn() { return !!this.user; }
   get email() { return this.user ? this.user.email : ''; }
 
+  /** Email a link that signs this person in so they can choose a new password. */
+  async resetPassword(email) {
+    const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) throw error;
+  }
+  /** Set or change the password of the signed-in account. */
+  async setPassword(password) {
+    const { error } = await this.sb.auth.updateUser({ password });
+    if (error) throw error;
+  }
   /** Sign in with email and password. */
   async signIn(email, password) {
     const { data, error } = await this.sb.auth.signInWithPassword({ email, password });

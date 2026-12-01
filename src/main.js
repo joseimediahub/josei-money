@@ -405,8 +405,10 @@ const acct=!store.configured?`<p class="sub">Sync keeps your iPhone, iPad and PC
 :!store.signedIn?`<p class="sub">Sign in with your email and password. Use the same ones on every device. First time? Type them and tap <b>Create account</b>.</p>
 <form id="sf"><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="username" autocapitalize="off" placeholder="you@example.com"></label>
 <label class="fld"><span>Password</span><input name="pw" type="password" autocomplete="current-password" minlength="8"></label>
-<div class="btns"><button class="btn pri" id="sfBtn">Sign in</button><button class="btn" type="button" id="suBtn">Create account</button><button class="btn" type="button" id="unconf">Change Supabase project</button></div></form>`
-:`<p class="sub">Signed in as <b>${esc(store.email)}</b>. Your money syncs across your devices.</p><div class="btns"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="signOut">Sign out</button></div>`;
+<div class="btns"><button class="btn pri" id="sfBtn">Sign in</button><button class="btn" type="button" id="suBtn">Create account</button><button class="btn" type="button" id="fpBtn">Forgot password</button><button class="btn" type="button" id="unconf">Change Supabase project</button></div></form>`
+:`<p class="sub">Signed in as <b>${esc(store.email)}</b>. Your money syncs across your devices.</p><div class="btns"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="signOut">Sign out</button></div>
+<form id="pf"><label class="fld"><span>${pwPrompt?'Choose your password (8+ characters), then use it on every device':'New password'}</span><input name="pw" type="password" autocomplete="new-password" minlength="8"></label>
+<div class="btns"><button class="btn ${pwPrompt?'pri':''}">${pwPrompt?'Save password':'Change password'}</button></div></form>`;
 open(`<h2 id="shT">Settings</h2>
 <h3 class="gh">Sync across iPhone, iPad and PC</h3>${acct}<div class="err" id="er"></div>
 <h3 class="gh">Auto-log MoMo &amp; Access Bank alerts (iPhone)</h3>
@@ -430,7 +432,12 @@ if(!/\S+@\S+\.\S+/.test(em)){$('er').textContent='Enter your email.';return}
 if(pw.length<8){$('er').textContent='Use a password of at least 8 characters.';return}
 try{if(up&&!(await store.signUp(em,pw))){$('er').textContent='Account made. Open the email from Supabase and tap its link once, then come back here and tap Sign in.';return}
 if(!up)await store.signIn(em,pw);await afterSignIn();settingsSheet()}catch(err){$('er').textContent=authMsg(err)}};
-$('sf').onsubmit=e=>{e.preventDefault();go(false)};$('suBtn').onclick=()=>go(true)}
+$('sf').onsubmit=e=>{e.preventDefault();go(false)};$('suBtn').onclick=()=>go(true);
+$('fpBtn').onclick=async()=>{const em=$('sf').elements.email.value.trim();$('er').textContent='';if(!/\S+@\S+\.\S+/.test(em)){$('er').textContent='Type your email first, then tap Forgot password.';return}
+try{await store.resetPassword(em);$('er').textContent='Email sent. Open it and tap the link: the app opens signed in and asks you to choose a password.'}catch(err){$('er').textContent=/rate|too many|429/i.test(String(err&&err.message))?'Too many emails just now. Wait an hour and try again.':authMsg(err)}}}
+if($('pf'))$('pf').onsubmit=async e=>{e.preventDefault();const pw=$('pf').elements.pw.value;$('er').textContent='';
+if(pw.length<8){$('er').textContent='Use a password of at least 8 characters.';return}
+try{await store.setPassword(pw);pwPrompt=false;settingsSheet();toast('Password saved. Use it to sign in on your other devices.',1)}catch(err){$('er').textContent=/different|same/i.test(String(err&&err.message))?'That is already your password.':(err.message||'Could not save the password.')}};
 if($('signOut'))$('signOut').onclick=async()=>{await store.signOut();setStatus();settingsSheet();render()};
 if($('syncNow'))$('syncNow').onclick=async()=>{await syncFromCloud(true);toast('Synced',1)};
 if($('mkKey'))$('mkKey').onclick=async()=>{try{const k=await store.newShortcutKey();$('keyOut').innerHTML=`<div class="calc" style="word-break:break-all"><b>Web address</b><br><span id="ku"></span><br><br><b>Key</b> (shown once — any older key stops working)<br><span id="kk"></span></div><div class="btns"><button class="btn" id="cpK">Copy key</button><button class="btn" id="cpU">Copy web address</button></div>`;
@@ -448,7 +455,7 @@ function setStatus(t,kind){const c={ok:'#4fd18b',local:'#e0a923',busy:'#e0a923',
 sync(t||(store.signedIn?'Synced':store.configured?'Not signed in':'On this device'),c)}
 async function syncFromCloud(force){
 if(!store.signedIn||(store.dirty&&!force))return;
-try{const r=await store.pull();if(r&&r.newer&&r.data){st=norm(r.data);if(!ed)render()}else if(r&&!r.data){persist()}else if(r&&!r.newer&&store.meta().updatedAt>store.meta().syncedAt){persist()}setStatus('Synced','ok')}
+try{const r=await store.pull();if(r&&r.newer&&r.data){st=norm(r.data);if(!ed)render()}else if(r&&!r.data){if(!blankData(st))persist()}else if(r&&!r.newer&&store.meta().updatedAt>store.meta().syncedAt){persist()}setStatus('Synced','ok')}
 catch{setStatus(navigator.onLine?'Sync failed':'Offline, saved on this device','warn')}
 checkInbox()}
 function refreshInboxBadge(n){const b=$('inboxBtn');b.hidden=!n;b.textContent=n+' new alert'+(n===1?'':'s')}
@@ -456,7 +463,7 @@ let inboxRows=[];
 async function checkInbox(){if(!store.signedIn)return;inboxRows=await store.inbox();refreshInboxBadge(inboxRows.length)}
 function openInbox(){if(!inboxRows.length)return;inboxIds=inboxRows.map(r=>r.id);logSheet(null,'alert',inboxRows.map(r=>r.text).join('\n\n'))}
 async function afterSignIn(){setStatus('Syncing…','busy');const r=await store.pull().catch(()=>null);
-if(r&&r.data&&r.newer){st=norm(r.data);render()}else persist();await checkInbox();setStatus()}
+if(r&&r.data&&r.newer){st=norm(r.data);render()}else if(r&&!r.data&&blankData(st)){}else persist();await checkInbox();setStatus()}
 
 /* ---------- Siri / Shortcut links: ?log=50 fuel momo  ?sms=<alert text>  ?add=spent|recv|alert ---------- */
 function handleLinks(){let p;try{p=new URLSearchParams(location.search)}catch{return}
@@ -468,12 +475,17 @@ else if(['spent','recv','alert'].includes(add))logSheet(null,add)}
 
 /* ---------- start ---------- */
 const store=new Store({onStatus:setStatus});
+// Arrived from a Supabase email link (password reset / confirm)? Supabase reads the tokens from the address.
+const fromLink=(/[#&?]type=(recovery|signup|magiclink|invite|email)/.exec(location.hash+location.search)||[])[1]||'';
+let pwPrompt=false;
+// True when nothing has been entered yet, so an empty device never replaces data in the cloud.
+const blankData=d=>!d||ORDER.every(k=>!(d[k]||[]).length)&&!(d.spend||[]).length&&!(d.inc||[]).length;
 try{const h=location.hash.slice(1);if(['home','money','budget'].includes(h))view=h;else if(SEC[h]){view=h;lsec=h}}catch(e){}
 {const local=store.loadLocal();st=norm(local);const k=Object.keys(seedFiles)[0];
 if(!local&&k)seedFiles[k]().then(d=>{if(!store.loadLocal()){st=norm(d);persist();render()}}).catch(()=>{})}
 setStatus();render();handleLinks();
 document.addEventListener('click',e=>{if(e.target.closest('#gear'))settingsSheet();else if(e.target.closest('#inboxBtn'))openInbox()});
-(async()=>{const on=await store.connect();$('askBtn').hidden=!on;setStatus();if(on){await syncFromCloud();render()}})();
+(async()=>{const on=await store.connect();$('askBtn').hidden=!on;setStatus();if(on){await syncFromCloud();render();if(fromLink){pwPrompt=fromLink==='recovery';settingsSheet()}}})();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncFromCloud();render()}});
 addEventListener('online',()=>{store.push();syncFromCloud()});
 if('serviceWorker' in navigator&&import.meta.env.PROD)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));

@@ -404,7 +404,8 @@ const acct=!store.configured?`<p class="sub">Sync keeps your iPhone, iPad and PC
 <div class="btns"><button class="btn pri">Connect</button></div></form>`
 :!store.signedIn?`<p class="sub">Sign in with your email and password. Use the same ones on every device. First time? Type them and tap <b>Create account</b>.</p>
 <form id="sf"><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="username" autocapitalize="off" placeholder="you@example.com"></label>
-<label class="fld"><span>Password</span><input name="pw" type="password" autocomplete="current-password" minlength="8"></label>
+<label class="fld"><span>Password</span><input name="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" minlength="8"></label>
+<label class="fld" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pwShow" style="width:auto"><span>Show password</span></label>
 <div class="btns"><button class="btn pri" id="sfBtn">Sign in</button><button class="btn" type="button" id="suBtn">Create account</button><button class="btn" type="button" id="fpBtn">Forgot password</button><button class="btn" type="button" id="unconf">Change Supabase project</button></div></form>`
 :`<p class="sub">Signed in as <b>${esc(store.email)}</b>. Your money syncs across your devices.</p><div class="btns"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="signOut">Sign out</button></div>
 <form id="pf"><label class="fld"><span>${pwPrompt?'Choose your password (8+ characters), then use it on every device':'New password'}</span><input name="pw" type="password" autocomplete="new-password" minlength="8"></label>
@@ -432,7 +433,7 @@ if(!/\S+@\S+\.\S+/.test(em)){$('er').textContent='Enter your email.';return}
 if(pw.length<8){$('er').textContent='Use a password of at least 8 characters.';return}
 try{if(up&&!(await store.signUp(em,pw))){$('er').textContent='Account made. Open the email from Supabase and tap its link once, then come back here and tap Sign in.';return}
 if(!up)await store.signIn(em,pw);await afterSignIn();settingsSheet()}catch(err){$('er').textContent=authMsg(err)}};
-$('sf').onsubmit=e=>{e.preventDefault();go(false)};$('suBtn').onclick=()=>go(true);
+$('pwShow').onchange=e=>{$('sf').elements.pw.type=e.target.checked?'text':'password'};$('sf').onsubmit=e=>{e.preventDefault();go(false)};$('suBtn').onclick=()=>go(true);
 $('fpBtn').onclick=async()=>{const em=$('sf').elements.email.value.trim();$('er').textContent='';if(!/\S+@\S+\.\S+/.test(em)){$('er').textContent='Type your email first, then tap Forgot password.';return}
 try{await store.resetPassword(em);$('er').textContent='Email sent. Open it and tap the link: the app opens signed in and asks you to choose a password.'}catch(err){$('er').textContent=/rate|too many|429/i.test(String(err&&err.message))?'Too many emails just now. Wait an hour and try again.':authMsg(err)}}}
 if($('pf'))$('pf').onsubmit=async e=>{e.preventDefault();const pw=$('pf').elements.pw.value;$('er').textContent='';

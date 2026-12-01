@@ -24,8 +24,11 @@ const OUT=[['toPay','To pay','#e23b4e'],['equip','Equipment','#7d4be0'],['setup'
 const LK='josei-money-v1',MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt=n=>{const a=Math.abs(Math.round(n*100)/100);return (n<0?'−':'')+'GH₵ '+a.toLocaleString('en-US',{minimumFractionDigits:a%1?2:0,maximumFractionDigits:2})};
-const fmt0=n=>(n<0?'−':'')+'GH₵ '+Math.abs(Math.round(n)).toLocaleString('en-US');
+/* Amounts are hidden until the eye is tapped (remembered on this device). */
+let hideAmts=(()=>{try{return localStorage.getItem('josei-money-hide')!=='0'}catch{return true}})();
+const MASK='GH₵ ••••••';
+const fmt=n=>{if(hideAmts)return MASK;const a=Math.abs(Math.round(n*100)/100);return (n<0?'−':'')+'GH₵ '+a.toLocaleString('en-US',{minimumFractionDigits:a%1?2:0,maximumFractionDigits:2})};
+const fmt0=n=>hideAmts?MASK:(n<0?'−':'')+'GH₵ '+Math.abs(Math.round(n)).toLocaleString('en-US');
 const uid=()=>Math.random().toString(36).slice(2,10);
 const today=todayISO;
 const mLabel=m=>MN[+m.slice(5,7)-1]+' '+m.slice(0,4);
@@ -322,7 +325,8 @@ if($('mv'))$('mv').onclick=()=>{const to=k==='hold'?'equip':'hold';change(()=>{c
 if($('payGo'))$('payGo').onclick=()=>{const a=num($('payAmt').value);if(a<=0){$('er').textContent='Enter the amount paid.';return}change(()=>{const it=st.toPay.find(i=>i.id===id);it.paid=(+it.paid||0)+a},'Payment of '+fmt0(a)+' recorded');close()}}
 
 /* ---------- Ask (like Tiles AI) ---------- */
-function snapshot(){const m=today().slice(0,7),pm=shiftM(m,-1),T=totals();
+function snapshot(){const h=hideAmts;hideAmts=false;try{return snapshotRaw()}finally{hideAmts=h}}
+function snapshotRaw(){const m=today().slice(0,7),pm=shiftM(m,-1),T=totals();
 const cat=mm=>Object.fromEntries(catSpend(outM(mm)).filter(c=>c.v>0).map(c=>[c.l,Math.round(c.v)]));
 return {today:today(),currency:'GHS',ledger:{grossCashIn:T.gin,received:T.rec,toPayRemaining:tot('toPay'),equipment:tot('equip'),newSetup:tot('setup'),netBalance:T.net,goal:st.goal,biggestDebts:st.toPay.filter(x=>SEC.toPay.v(x)>0).sort((a,b)=>SEC.toPay.v(b)-SEC.toPay.v(a)).slice(0,6).map(x=>[x.name,SEC.toPay.v(x)])},
 accounts:Object.fromEntries(Object.entries(st.accts).map(([k,v])=>[k,v.bal])),limits:{daily:st.limits.day,monthly:mLimit(),strict:st.limits.strict},budgets:Object.fromEntries(Object.entries(st.budgets).map(([k,v])=>[CAT[k].l,v])),
@@ -374,6 +378,33 @@ function voiceRoute(t){
 if(QWORDS.test(t)||/\?$/.test(t)){if(!store.signedIn){close();toast('Sign in (gear → Settings) to ask questions.',1);return}askSheet(t,{speak:true});return}
 if(/\b(received|receive|got paid|paid me|income|deposit|came in|collected)\b/i.test(t)){logSheet(null,'recv');const q=parseQuick(t),f=$('fm')?.elements;if(f){if(q.amt&&f.amt)f.amt.value=q.amt;if(q.acct&&f.acct)f.acct.value=q.acct;if(f.note)f.note.value=(q.note||t).slice(0,120);if(q.date&&f.date)f.date.value=q.date}toast('Check it, then tap Save',1);return}
 logSheet(null,'spent');const sm=$('smart');if(sm){sm.value=t.slice(0,200);sm.dispatchEvent(new Event('input'))}toast('Check it, then tap Save',1)}
+
+/* ---------- Security: Face ID lock (a passkey on this device) and hidden amounts ----------
+This locks this device's screen. Your data in the cloud is protected separately by your password. */
+const LOCK_KEY='josei-money-lock';
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const lockOn=()=>{try{return !!localStorage.getItem(LOCK_KEY)}catch{return false}};
+function lockOff(){try{localStorage.removeItem(LOCK_KEY)}catch{}}
+async function bioAvailable(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch{return false}}
+async function lockSetup(){const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'JOsei Money'},
+user:{id:crypto.getRandomValues(new Uint8Array(16)),name:store.email||'JOsei Money',displayName:'JOsei Money lock'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
+localStorage.setItem(LOCK_KEY,b64(c.rawId))}
+/** Ask for Face ID. Resolves true when the person is verified (or no lock is set). */
+async function bio(){if(!lockOn())return true;try{const a=await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),
+allowCredentials:[{type:'public-key',id:unb64(localStorage.getItem(LOCK_KEY))}],userVerification:'required',timeout:60000}});
+const f=new Uint8Array(a.response.authenticatorData)[32];return !!(f&4)}catch{return false}}
+let lastAway=0;
+function showLock(){if(!lockOn())return;hideAmts=true;setEye();render();close();$('lock').hidden=false;$('lockErr').textContent='';$('lockPwF').hidden=true;$('lockEm').textContent=store.email||'your account';$('lockPw').hidden=!store.signedIn}
+async function tryUnlock(){$('lockErr').textContent='';if(await bio())$('lock').hidden=true;else $('lockErr').textContent='Not unlocked. Try again, or use your password.'}
+function setEye(){const b=$('eyeBtn');if(!b)return;b.setAttribute('aria-pressed',String(!hideAmts));b.setAttribute('aria-label',hideAmts?'Show amounts':'Hide amounts');b.classList.toggle('on',!hideAmts);try{localStorage.setItem('josei-money-hide',hideAmts?'1':'0')}catch{}}
+async function toggleEye(){if(hideAmts&&!(await bio())){toast('Face ID needed to show amounts',1);return}hideAmts=!hideAmts;setEye();render()}
+/* Sensitive buttons ask for Face ID first (when the lock is on). */
+const GUARD='#rm,#rgo,#bk,#csv2,#signOut,#pf button,#mkKey,#unconf';
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest(GUARD);if(!b||!lockOn()||b.dataset.ok)return;
+e.preventDefault();e.stopImmediatePropagation();bio().then(ok=>{if(!ok){toast('Face ID needed for that',1);return}b.dataset.ok='1';b.click();delete b.dataset.ok})},true);
+document.addEventListener('submit',e=>{if(e.target.id==='pf'&&lockOn()&&!e.target.dataset.ok){e.preventDefault();e.stopImmediatePropagation();
+bio().then(ok=>{if(!ok){toast('Face ID needed for that',1);return}e.target.dataset.ok='1';e.target.requestSubmit();delete e.target.dataset.ok})}},true);
 
 async function suggestBudgets(){
 toast('Working out budgets from your spending…',1);
@@ -448,12 +479,18 @@ const acct=!store.configured?`<p class="sub">Sync keeps your iPhone, iPad and PC
 <div class="btns"><button class="btn ${pwPrompt?'pri':''}">${pwPrompt?'Save password':'Change password'}</button></div></form>`;
 open(`<h2 id="shT">Settings</h2>
 <h3 class="gh">Sync across iPhone, iPad and PC</h3>${acct}<div class="err" id="er"></div>
+<h3 class="gh">Security</h3><p class="sub">${lockOn()?'Face ID lock is <b>on</b>. The app asks for Face ID when it opens, and before showing amounts, deleting, restoring or copying backups, changing your password or signing out.':'Lock the app with Face ID (or Touch ID / Windows Hello on a PC). It asks when the app opens and before sensitive actions.'}</p>
+<div class="btns"><button class="btn ${lockOn()?'':'pri'}" type="button" id="lockTgl">${lockOn()?'Turn off Face ID lock':'Turn on Face ID lock'}</button></div>
 <h3 class="gh">Auto-log MoMo &amp; Access Bank alerts (iPhone)</h3>
 ${store.signedIn?`<p class="sub">An iPhone Shortcuts automation sends each alert SMS here in the background. Make a key, then follow docs/iphone-shortcuts.md.</p><div class="btns"><button class="btn" id="mkKey">Make Shortcut key</button></div><div id="keyOut"></div>`:'<p class="sub">Set up sync first. Until then, copy an alert and use + → Paste alert.</p>'}
 <h3 class="gh">Backup</h3><p class="sub">Copy everything as a backup, or restore from one.</p>
 <div class="btns"><button class="btn" id="bk">Copy backup</button><button class="btn" id="rs">Restore from backup</button><button class="btn" id="csv2">Copy as CSV</button></div>
 <div class="btns"><button class="btn" id="cx">Close</button></div>`);
 $('cx').onclick=close;
+$('lockTgl').onclick=async()=>{$('er').textContent='';try{if(lockOn()){if(!(await bio()))return;lockOff();toast('Face ID lock is off',1)}else{
+if(!store.signedIn){$('er').textContent='Sign in first, so you can always get back in with your password if Face ID fails.';return}
+if(!(await bioAvailable())){$('er').textContent='This device has no Face ID / fingerprint unlock that the app can use.';return}
+await lockSetup();toast('Face ID lock is on',1)}settingsSheet()}catch(e){$('er').textContent=e&&e.name==='NotAllowedError'?'Face ID was cancelled.':'Couldn’t set up Face ID: '+(e.message||e)}};
 if($('cf'))$('cf').onsubmit=async e=>{e.preventDefault();const f=$('cf').elements;if(!/^https:\/\/.+/.test(f.url.value.trim())||f.key.value.trim().length<20){$('er').textContent='Check the URL and key.';return}
 setConfig({url:f.url.value,anonKey:f.key.value});await store.connect();settingsSheet()};
 if($('unconf'))$('unconf').onclick=async()=>{setConfig(null);await store.connect();settingsSheet()};
@@ -521,9 +558,14 @@ try{const h=location.hash.slice(1);if(['home','money','budget'].includes(h))view
 {const local=store.loadLocal();st=norm(local);const k=Object.keys(seedFiles)[0];
 if(!local&&k)seedFiles[k]().then(d=>{if(!store.loadLocal()){st=norm(d);persist();render()}}).catch(()=>{})}
 setStatus();render();handleLinks();
-$('micBtn').hidden=!SR;
+$('micBtn').hidden=!SR;setEye();
+$('eyeBtn').onclick=toggleEye;$('unlockBtn').onclick=tryUnlock;
+$('lockPw').onclick=()=>{$('lockPwF').hidden=false;$('lockPwF').elements.pw.focus()};
+$('lockPwF').onsubmit=async e=>{e.preventDefault();$('lockErr').textContent='';try{await store.signIn(store.email,$('lockPwF').elements.pw.value);$('lockPwF').elements.pw.value='';$('lock').hidden=true}catch{$('lockErr').textContent='Wrong password.'}};
+if(lockOn())showLock();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')lastAway=Date.now();else if(lockOn()&&lastAway&&Date.now()-lastAway>60000)showLock()});
 document.addEventListener('click',e=>{if(e.target.closest('#micBtn'))voiceSheet();else if(e.target.closest('#gear'))settingsSheet();else if(e.target.closest('#inboxBtn'))openInbox()});
-(async()=>{const on=await store.connect();$('askBtn').hidden=!on;setStatus();if(on){await syncFromCloud();render();if(fromLink){pwPrompt=fromLink==='recovery';settingsSheet()}}})();
+(async()=>{const on=await store.connect();$('askBtn').hidden=!on;if(!$('lock').hidden){$('lockPw').hidden=!on;$('lockEm').textContent=store.email}setStatus();if(on){await syncFromCloud();render();if(fromLink){pwPrompt=fromLink==='recovery';settingsSheet()}}})();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncFromCloud();render()}});
 addEventListener('online',()=>{store.push();syncFromCloud()});
 if('serviceWorker' in navigator&&import.meta.env.PROD)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));

@@ -1,0 +1,20 @@
+{
+  "name": "JOsei Money",
+  "short_name": "JOsei Money",
+  "description": "Income, spending, limits and MoMo / Access Bank alerts for JOsei Media Hub.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0e1c",
+  "theme_color": "#0a0e1c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Log spending", "url": "./?add=spent", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Paste an alert", "url": "./?add=alert", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

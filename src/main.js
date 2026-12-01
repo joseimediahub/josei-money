@@ -327,20 +327,54 @@ const cat=mm=>Object.fromEntries(catSpend(outM(mm)).filter(c=>c.v>0).map(c=>[c.l
 return {today:today(),currency:'GHS',ledger:{grossCashIn:T.gin,received:T.rec,toPayRemaining:tot('toPay'),equipment:tot('equip'),newSetup:tot('setup'),netBalance:T.net,goal:st.goal,biggestDebts:st.toPay.filter(x=>SEC.toPay.v(x)>0).sort((a,b)=>SEC.toPay.v(b)-SEC.toPay.v(a)).slice(0,6).map(x=>[x.name,SEC.toPay.v(x)])},
 accounts:Object.fromEntries(Object.entries(st.accts).map(([k,v])=>[k,v.bal])),limits:{daily:st.limits.day,monthly:mLimit(),strict:st.limits.strict},budgets:Object.fromEntries(Object.entries(st.budgets).map(([k,v])=>[CAT[k].l,v])),
 thisMonth:{income:sum(inM(m)),spending:sum(outM(m)),byCategory:cat(m),todaySpent:sum(outOn(today()))},lastMonth:{income:sum(inM(pm)),spending:sum(outM(pm)),byCategory:cat(pm)},
-alerts:alerts().map(a=>a[1]+': '+a[2]),recent:[...st.spend.map(x=>['out',x.date,x.amt,CAT[x.cat].l,x.note||'']),...st.inc.map(x=>['in',x.date,x.amt,INCL[x.src],x.note||''])].sort((a,b)=>b[1].localeCompare(a[1])).slice(0,60)}}
+alerts:alerts().map(a=>a[1]+': '+a[2]),
+lists:{stillExpectedFromClients:st.cashIn.filter(x=>!x.got).map(x=>[x.name,+x.amt||0,x.note||'']),receivedFromClients:st.cashIn.filter(x=>x.got).map(x=>[x.name,+x.amt||0]),
+toPayStillOwed:st.toPay.filter(x=>SEC.toPay.v(x)>0).map(x=>({to:x.name,total:+x.total||0,paid:+x.paid||0,remaining:SEC.toPay.v(x)})),
+onHoldPurchases:st.hold.map(x=>[x.name,SEC.hold.v(x)]),equipment:st.equip.map(x=>[x.name,SEC.equip.v(x),x.note||'']),newSetup:st.setup.map(x=>[x.name,+x.amt||0]),bigProjects:st.projects.map(x=>[x.name,+x.amt||0]),
+pendingJobsNotDelivered:st.pending.filter(x=>!x.done).map(x=>[x.client,x.item,x.note||''])},recent:[...st.spend.map(x=>['out',x.date,x.amt,CAT[x.cat].l,x.note||'']),...st.inc.map(x=>['in',x.date,x.amt,INCL[x.src],x.note||''])].sort((a,b)=>b[1].localeCompare(a[1])).slice(0,60)}}
 let askCtl=null;
-function askSheet(preset){
+function askSheet(preset,opt={}){
 open(`<h2 id="shT">Ask about your money</h2><p class="sub">Answers use only the figures in this app.</p>
 <div class="chips" style="margin-top:12px;flex-wrap:wrap">${['Where did my money go this month?','Am I overspending?','How can I reach my goal faster?','Which debts should I pay first?'].map(s=>`<button type="button" data-ask="${esc(s)}">${s}</button>`).join('')}</div>
 <form id="fm"><input class="smart" name="q" placeholder="Ask anything, e.g. How much did I spend on fuel?" autocomplete="off" aria-label="Question"><div class="answer" id="ans" aria-live="polite" hidden></div>
-<div class="err" id="er"></div><div class="btns"><button class="btn pri">Ask</button><button class="btn" type="button" id="cx">Close</button></div></form>`);
+<div class="err" id="er"></div><div class="btns"><button class="btn pri">Ask</button>${SR?`<button class="btn" type="button" id="askMic">${MIC} Speak</button>`:''}${TTS?`<button class="btn" type="button" id="say" hidden>Read aloud</button>`:''}<button class="btn" type="button" id="cx">Close</button></div></form>`);
 const run=async qq=>{if(!qq)return;const A=$('ans');A.hidden=false;A.textContent='Thinking…';$('er').textContent='';askCtl?.abort();askCtl=new AbortController();
-const prompt=`You are the money assistant inside JOsei Money, a personal and business money app for George, a photographer and media business owner in Bolgatanga, Ghana. Amounts are Ghana cedis (write them as GH₵). Answer his question using ONLY this data. Be direct, practical and short (under 150 words), plain text, no markdown headings, no tables. If the data cannot answer it, say what he should log first.\n\nDATA:\n${JSON.stringify(snapshot())}\n\nQUESTION: ${qq}`;
-try{const r=await store.ask({mode:'ask',prompt});if(askCtl.signal.aborted)return;A.textContent=(r&&r.text)||'No answer.'}
-catch(e){A.textContent='';$('er').textContent=askError(e)}};
+const prompt=`You are the money assistant inside JOsei Money, a personal and business money app for George, a photographer and media business owner in Bolgatanga, Ghana. Amounts are Ghana cedis (write them as GH₵). Answer his question using ONLY this data. Meanings: "stillExpectedFromClients" is money clients still owe him (pending money); "toPayStillOwed" is what he still owes others; "onHoldPurchases" are paused purchases not counted in his balance; "pendingJobsNotDelivered" are photobooks/frames he still has to deliver (no cash value); "netBalance" = gross cash in minus to-pay, equipment and new setup. For "am I overspending" compare spending with his limits, budgets and income, and mention the alerts. When he asks what is pending, on hold or owed, list each item with its amount and give the total. Be direct and practical, plain text, short lines or simple "- " bullets, no markdown headings or tables, under 200 words. If the data cannot answer it, say what he should log first.\n\nDATA:\n${JSON.stringify(snapshot())}\n\nQUESTION: ${qq}`;
+try{const r=await store.ask({mode:'ask',prompt});if(askCtl.signal.aborted)return;A.textContent=(r&&r.text)||'No answer.';if($('say'))$('say').hidden=false;if(opt.speak)speak(A.textContent)}
+catch(e){A.textContent='';A.hidden=true;$('er').textContent=askError(e)}};
 $('sheet').querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>{$('fm').elements.q.value=b.dataset.ask;run(b.dataset.ask)});
-$('cx').onclick=()=>{askCtl?.abort();close()};$('fm').onsubmit=e=>{e.preventDefault();run($('fm').elements.q.value.trim())};
+$('cx').onclick=()=>{askCtl?.abort();hush();close()};$('fm').onsubmit=e=>{e.preventDefault();run($('fm').elements.q.value.trim())};
+if($('say'))$('say').onclick=()=>speak($('ans').textContent);
+if($('askMic'))$('askMic').onclick=()=>listen(t=>{$('fm').elements.q.value=t},t=>{opt.speak=true;$('fm').elements.q.value=t;run(t)});
 if(preset){$('fm').elements.q.value=preset;run(preset)}else setTimeout(()=>$('fm').elements.q.focus(),60)}
+/* ---------- Voice: speak to log money or ask a question ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,TTS='speechSynthesis' in window;
+const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+let rec=null;
+function hush(){try{TTS&&speechSynthesis.cancel()}catch{}}
+function speak(t){if(!TTS||!t)return;hush();const u=new SpeechSynthesisUtterance(t.replace(/GH₵\s?/g,'').replace(/^- /gm,'')+'');u.lang='en-GB';
+const v=speechSynthesis.getVoices().find(v=>/^en-(GB|GH|NG|ZA)/.test(v.lang));if(v)u.voice=v;u.rate=1.02;speechSynthesis.speak(u)}
+/** Listen once. onPart gets live words, onDone the final sentence. */
+function listen(onPart,onDone,onFail){if(!SR){toast('Voice isn’t available in this browser. On iPhone use Safari.',1);return}
+try{rec?.abort()}catch{}hush();rec=new SR();rec.lang='en-GB';rec.interimResults=true;rec.maxAlternatives=1;rec.continuous=false;
+let final='',done=false;document.body.classList.add('listening');
+rec.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;final=t.trim();onPart&&onPart(final)};
+rec.onerror=e=>{done=true;document.body.classList.remove('listening');const m=e.error==='not-allowed'||e.error==='service-not-allowed'?'Allow the microphone: iPhone Settings → Apps → Safari → Microphone → Allow, then try again.':e.error==='no-speech'?'I didn’t hear anything. Tap the mic and speak.':'Voice stopped ('+e.error+'). Try again.';onFail?onFail(m):toast(m,1)};
+rec.onend=()=>{document.body.classList.remove('listening');if(done)return;done=true;if(final)onDone(final);else{const m='I didn’t hear anything. Tap the mic and speak.';onFail?onFail(m):toast(m,1)}};
+try{rec.start()}catch(e){document.body.classList.remove('listening');toast('Couldn’t start the microphone.',1)}}
+const QWORDS=/^(what|what's|whats|how|am|is|are|was|were|which|where|when|why|who|can|could|should|would|do|does|did|tell|show|give|list|explain|help|summarise|summarize|compare)\b/i;
+function voiceSheet(){
+open(`<h2 id="shT">Listening…</h2><p class="sub">Say something like <b>“50 cedis fuel MoMo”</b>, <b>“received 2000 from WaterAid”</b>, or ask <b>“Am I overspending?”</b></p>
+<div class="vwave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="answer" id="heard" aria-live="polite">…</div><div class="err" id="er"></div>
+<div class="btns"><button class="btn pri" id="vDone">Done</button><button class="btn" id="vAgain" hidden>Try again</button><button class="btn" id="cx">Cancel</button></div>`);
+const H=$('heard');
+const go=()=>listen(t=>{H.textContent=t},t=>{H.textContent=t;voiceRoute(t)},m=>{$('er').textContent=m;$('vAgain').hidden=false;$('shT').textContent='Voice'});
+$('cx').onclick=()=>{try{rec?.abort()}catch{}close()};$('vDone').onclick=()=>{try{rec?.stop()}catch{}};$('vAgain').onclick=()=>{$('er').textContent='';$('vAgain').hidden=true;$('shT').textContent='Listening…';go()};go()}
+function voiceRoute(t){
+if(QWORDS.test(t)||/\?$/.test(t)){if(!store.signedIn){close();toast('Sign in (gear → Settings) to ask questions.',1);return}askSheet(t,{speak:true});return}
+if(/\b(received|receive|got paid|paid me|income|deposit|came in|collected)\b/i.test(t)){logSheet(null,'recv');const q=parseQuick(t),f=$('fm')?.elements;if(f){if(q.amt&&f.amt)f.amt.value=q.amt;if(q.acct&&f.acct)f.acct.value=q.acct;if(f.note)f.note.value=(q.note||t).slice(0,120);if(q.date&&f.date)f.date.value=q.date}toast('Check it, then tap Save',1);return}
+logSheet(null,'spent');const sm=$('smart');if(sm){sm.value=t.slice(0,200);sm.dispatchEvent(new Event('input'))}toast('Check it, then tap Save',1)}
+
 async function suggestBudgets(){
 toast('Working out budgets from your spending…',1);
 try{const r=await store.ask({mode:'json',prompt:`From George's spending data (Ghana cedis), suggest a realistic monthly budget for each of these category keys: ${CATS.map(c=>c[0]+' ('+c[1]+')').join(', ')}. Base it on his recent spending, keep a little room, and keep the total within his income if possible. If there's little data, give sensible amounts for a small photo/video business owner in Bolgatanga. Reply with JSON only: an object of category key to whole-number amount.\n\nDATA: ${JSON.stringify(snapshot())}`});const v=r&&r.json;
@@ -393,7 +427,9 @@ document.addEventListener('paste',e=>{if($('ov').classList.contains('on')||readO
 function askError(e){
 if(e&&e.message==='signin')return 'Sign in to sync (Settings) to use Ask.';
 const m=String(e&&(e.context?.status||e.message)||'');
+if(/500|ANTHROPIC_API_KEY/i.test(m))return 'Ask needs your Claude API key on Supabase (README step 5).';
 if(/404|not found/i.test(m))return 'The Ask function isn’t set up on Supabase yet. See README step 5.';
+if(/FunctionsFetchError|Failed to send|Failed to fetch|Load failed/i.test(String(e&&e.name)+' '+m)&&navigator.onLine)return 'Couldn’t reach Ask. If it was just set up, wait a minute; otherwise it isn’t switched on yet (README step 5).';
 if(/429|rate/i.test(m))return 'Too many questions just now. Try again in a minute.';
 return navigator.onLine?'Couldn’t get an answer right now.':'You’re offline. Ask needs the internet.'}
 function settingsSheet(){
@@ -485,7 +521,8 @@ try{const h=location.hash.slice(1);if(['home','money','budget'].includes(h))view
 {const local=store.loadLocal();st=norm(local);const k=Object.keys(seedFiles)[0];
 if(!local&&k)seedFiles[k]().then(d=>{if(!store.loadLocal()){st=norm(d);persist();render()}}).catch(()=>{})}
 setStatus();render();handleLinks();
-document.addEventListener('click',e=>{if(e.target.closest('#gear'))settingsSheet();else if(e.target.closest('#inboxBtn'))openInbox()});
+$('micBtn').hidden=!SR;
+document.addEventListener('click',e=>{if(e.target.closest('#micBtn'))voiceSheet();else if(e.target.closest('#gear'))settingsSheet();else if(e.target.closest('#inboxBtn'))openInbox()});
 (async()=>{const on=await store.connect();$('askBtn').hidden=!on;setStatus();if(on){await syncFromCloud();render();if(fromLink){pwPrompt=fromLink==='recovery';settingsSheet()}}})();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncFromCloud();render()}});
 addEventListener('online',()=>{store.push();syncFromCloud()});

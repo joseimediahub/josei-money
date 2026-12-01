@@ -24,7 +24,7 @@ Deno.serve(async req => {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
   });
   if (r.status === 429) return reply(429, { error: 'rate limited' });
   if (!r.ok) return reply(502, { error: 'Claude API error ' + r.status });

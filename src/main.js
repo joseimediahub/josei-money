@@ -402,10 +402,10 @@ const acct=!store.configured?`<p class="sub">Sync keeps your iPhone, iPad and PC
 <form id="cf"><label class="fld"><span>Project URL</span><input name="url" placeholder="https://xxxx.supabase.co" value="${esc(conf?.url||'')}" autocomplete="off" autocapitalize="off"></label>
 <label class="fld"><span>Anon public key</span><input name="key" placeholder="eyJhbGci…" value="${esc(conf?.anonKey||'')}" autocomplete="off" autocapitalize="off"></label>
 <div class="btns"><button class="btn pri">Connect</button></div></form>`
-:!store.signedIn?`<p class="sub">Sign in with your email. Use the same email on every device.</p>
-<form id="sf"><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email" autocapitalize="off" placeholder="joseimediahub@gmail.com"></label>
-<div id="codeBox" hidden><label class="fld"><span>6-digit code from the email</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label></div>
-<div class="btns"><button class="btn pri" id="sfBtn">Email me a code</button><button class="btn" type="button" id="unconf">Change Supabase project</button></div></form>`
+:!store.signedIn?`<p class="sub">Sign in with your email and password. Use the same ones on every device. First time? Type them and tap <b>Create account</b>.</p>
+<form id="sf"><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="username" autocapitalize="off" placeholder="you@example.com"></label>
+<label class="fld"><span>Password</span><input name="pw" type="password" autocomplete="current-password" minlength="8"></label>
+<div class="btns"><button class="btn pri" id="sfBtn">Sign in</button><button class="btn" type="button" id="suBtn">Create account</button><button class="btn" type="button" id="unconf">Change Supabase project</button></div></form>`
 :`<p class="sub">Signed in as <b>${esc(store.email)}</b>. Your money syncs across your devices.</p><div class="btns"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="signOut">Sign out</button></div>`;
 open(`<h2 id="shT">Settings</h2>
 <h3 class="gh">Sync across iPhone, iPad and PC</h3>${acct}<div class="err" id="er"></div>
@@ -418,9 +418,19 @@ $('cx').onclick=close;
 if($('cf'))$('cf').onsubmit=async e=>{e.preventDefault();const f=$('cf').elements;if(!/^https:\/\/.+/.test(f.url.value.trim())||f.key.value.trim().length<20){$('er').textContent='Check the URL and key.';return}
 setConfig({url:f.url.value,anonKey:f.key.value});await store.connect();settingsSheet()};
 if($('unconf'))$('unconf').onclick=async()=>{setConfig(null);await store.connect();settingsSheet()};
-if($('sf')){let sent=false;$('sf').onsubmit=async e=>{e.preventDefault();const f=$('sf').elements,em=f.email.value.trim();$('er').textContent='';
-try{if(!sent){if(!/\S+@\S+\.\S+/.test(em)){$('er').textContent='Enter your email.';return}await store.sendCode(em);sent=true;$('codeBox').hidden=false;$('sfBtn').textContent='Sign in';f.code.focus();toast('Code sent to '+em,1)}
-else{await store.verifyCode(em,f.code.value.trim());await afterSignIn();settingsSheet()}}catch(err){$('er').textContent=err.message||'Could not sign in.'}}}
+if($('sf')){const authMsg=err=>{const m=String(err&&err.message||'');
+if(/invalid login/i.test(m))return 'Wrong email or password. First time on this account? Tap Create account.';
+if(/not confirmed/i.test(m))return 'Confirm your email first: open the email from Supabase and tap its link, then sign in here.';
+if(/already registered|already exists/i.test(m))return 'That email already has an account. Tap Sign in instead.';
+if(/signups? not allowed|disabled/i.test(m))return 'New accounts are switched off for this app. Use Sign in.';
+if(/password/i.test(m))return 'Use a password of at least 8 characters.';
+return navigator.onLine?(m||'Could not sign in.'):'You’re offline. Connect to the internet to sign in.'};
+const go=async up=>{const f=$('sf').elements,em=f.email.value.trim(),pw=f.pw.value;$('er').textContent='';
+if(!/\S+@\S+\.\S+/.test(em)){$('er').textContent='Enter your email.';return}
+if(pw.length<8){$('er').textContent='Use a password of at least 8 characters.';return}
+try{if(up&&!(await store.signUp(em,pw))){$('er').textContent='Account made. Open the email from Supabase and tap its link once, then come back here and tap Sign in.';return}
+if(!up)await store.signIn(em,pw);await afterSignIn();settingsSheet()}catch(err){$('er').textContent=authMsg(err)}};
+$('sf').onsubmit=e=>{e.preventDefault();go(false)};$('suBtn').onclick=()=>go(true)}
 if($('signOut'))$('signOut').onclick=async()=>{await store.signOut();setStatus();settingsSheet();render()};
 if($('syncNow'))$('syncNow').onclick=async()=>{await syncFromCloud(true);toast('Synced',1)};
 if($('mkKey'))$('mkKey').onclick=async()=>{try{const k=await store.newShortcutKey();$('keyOut').innerHTML=`<div class="calc" style="word-break:break-all"><b>Web address</b><br><span id="ku"></span><br><br><b>Key</b> (shown once — any older key stops working)<br><span id="kk"></span></div><div class="btns"><button class="btn" id="cpK">Copy key</button><button class="btn" id="cpU">Copy web address</button></div>`;

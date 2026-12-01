@@ -54,14 +54,21 @@ export class Store {
   get signedIn() { return !!this.user; }
   get email() { return this.user ? this.user.email : ''; }
 
-  async sendCode(email) {
-    const { error } = await this.sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-    if (error) throw error;
-  }
-  async verifyCode(email, token) {
-    const { data, error } = await this.sb.auth.verifyOtp({ email, token, type: 'email' });
+  /** Sign in with email and password. */
+  async signIn(email, password) {
+    const { data, error } = await this.sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     this.user = data.user;
+  }
+  /**
+   * Create an account. Returns true when signed in straight away, or false when
+   * Supabase first sends a confirmation email (tap its link once, then sign in).
+   */
+  async signUp(email, password) {
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+    if (error) throw error;
+    if (data.session) { this.user = data.user; return true; }
+    return false;
   }
   async signOut() { if (this.sb) await this.sb.auth.signOut(); this.user = null; }
 

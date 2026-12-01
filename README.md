@@ -30,11 +30,13 @@ You can do these yourself, or open this folder in **Claude Code** and say:
 ### Step 2 — Sync between iPhone, iPad and PC (free, Supabase)
 1. Create a free account at supabase.com, then **New project** (choose a region close to Ghana, such as Europe (London) or South Africa).
 2. Open **SQL Editor → New query**, paste everything in `supabase/schema.sql`, and press **Run**.
-3. Go to **Authentication → Emails → Magic Link** and make sure the email includes the code: add the line `Your code: {{ .Token }}`.
+3. (Nothing to change in the email templates: sign-in uses your email and a password.)
 4. Go to **Authentication → URL Configuration** and set **Site URL** to your app address from Step 1.
 5. Go to **Project Settings → API** and copy the **Project URL** and the **anon public** key.
-6. In the app, tap the **gear (Settings)**, paste both, tap **Connect**, enter your email, then type the 6-digit code from the email.
-7. Do the same sign-in on your iPad and PC with the **same email**. They will now show the same figures.
+6. In the app, tap the **gear (Settings)**, paste both, tap **Connect**. Type your email and a password (8+ characters) and tap **Create account**.
+   Open the email from Supabase and tap its link once, then come back to the app and tap **Sign in**.
+   Then, in Supabase, go to **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**, so nobody else can make an account.
+7. Sign in on your iPad and PC with the **same email and password**. They will now show the same figures.
 
 *Optional:* in GitHub **Settings → Secrets and variables → Actions → Variables**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` so you never need to paste them again.
 

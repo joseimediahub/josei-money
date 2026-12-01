@@ -42,7 +42,7 @@ Supabase: `npx supabase functions deploy inbox --no-verify-jwt`, `npx supabase f
 
 ## Setup checklist (README has the details)
 1. GitHub repo + Pages (Source: GitHub Actions)
-2. Supabase project → run schema.sql → email template includes `{{ .Token }}` → Site URL → paste URL/anon key in app Settings
+2. Supabase project → run schema.sql → Site URL → sign-in is email + password (`signIn`/`signUp` in store.js); after the owner's account exists, turn off new sign-ups → paste URL/anon key in app Settings
 3. Install to home screen (Safari → Share → Add to Home Screen)
 4. Deploy `inbox`, make Shortcut key, set up the Shortcuts (docs/iphone-shortcuts.md)
 5. Optional: `ANTHROPIC_API_KEY` secret + deploy `ask`

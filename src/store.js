@@ -158,7 +158,11 @@ export class Store {
   async ask(body) {
     if (!this.signedIn) throw new Error('signin');
     const { data, error } = await this.sb.functions.invoke('ask', { body });
-    if (error) throw error;
+    if (error) {
+      // Pass on the function's own reason (e.g. "credit balance is too low") when it sent one.
+      try { const j = await error.context.json(); if (j && j.error) { const e = new Error(j.error); e.context = error.context; throw e; } } catch (e) { if (e && e.context) throw e; }
+      throw error;
+    }
     return data;
   }
 }

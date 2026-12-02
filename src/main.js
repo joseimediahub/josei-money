@@ -458,6 +458,8 @@ document.addEventListener('paste',e=>{if($('ov').classList.contains('on')||readO
 function askError(e){
 if(e&&e.message==='signin')return 'Sign in to sync (Settings) to use Ask.';
 const m=String(e&&(e.context?.status||e.message)||'');
+if(/credit balance/i.test(String(e&&e.message)))return 'Your Claude account has no credit. Add some at console.anthropic.com → Billing, then ask again.';
+if(/401|invalid x-api-key|authentication/i.test(String(e&&e.message)))return 'The Claude API key on Supabase isn’t valid. Make a new key and save it again.';
 if(/500|ANTHROPIC_API_KEY/i.test(m))return 'Ask needs your Claude API key on Supabase (README step 5).';
 if(/404|not found/i.test(m))return 'The Ask function isn’t set up on Supabase yet. See README step 5.';
 if(/FunctionsFetchError|Failed to send|Failed to fetch|Load failed/i.test(String(e&&e.name)+' '+m)&&navigator.onLine)return 'Couldn’t reach Ask. If it was just set up, wait a minute; otherwise it isn’t switched on yet (README step 5).';

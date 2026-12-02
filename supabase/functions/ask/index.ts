@@ -27,7 +27,11 @@ Deno.serve(async req => {
     body: JSON.stringify({ model: MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
   });
   if (r.status === 429) return reply(429, { error: 'rate limited' });
-  if (!r.ok) return reply(502, { error: 'Claude API error ' + r.status });
+  if (!r.ok) {
+    let why = '';
+    try { const e = await r.json(); why = String(e?.error?.message ?? '').slice(0, 300); } catch { /* ignore */ }
+    return reply(502, { error: 'Claude API error ' + r.status + (why ? ': ' + why : '') });
+  }
   const out = await r.json();
   const text = (out.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('').trim();
 

@@ -15,8 +15,8 @@ describe('parseQuick', () => {
     expect(r.acct).toBe('MoMo');
     expect(r.cat).toBe('gear');
   });
-  it('puts water bill under bills, not food', () => {
-    expect(guessCat('water bill')).toBe('bills');
+  it('puts water bill under utilities, not food', () => {
+    expect(guessCat('water bill')).toBe('utilities');
   });
 });
 

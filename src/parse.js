@@ -3,21 +3,26 @@
 //  - parseAlerts: MoMo / Access Bank SMS alerts -> money in / out entries
 // Pure functions (no DOM) so they can be unit-tested. See tests/parse.test.js.
 
+// [key, label, colour, icon]
 export const CATS = [
-  ['transport', 'Transport & fuel', '#2f6fe0'],
-  ['data', 'Data & airtime', '#1fa3a3'],
-  ['food', 'Food', '#e5a91f'],
-  ['crew', 'Crew & staff', '#2fbf5b'],
-  ['print', 'Printing & frames', '#7d4be0'],
-  ['gear', 'Gear & repairs', '#e05a9a'],
-  ['bills', 'Studio & bills', '#e2703b'],
-  ['family', 'Family & home', '#4fb3ff'],
-  ['giving', 'Church & giving', '#a8833a'],
-  ['fees', 'Fees & e-levy', '#9aa3c4'],
-  ['transfer', 'Transfers & cash out', '#5d6a96'],
-  ['other', 'Other', '#6b7590'],
+  ['transport', 'Transport & fuel', '#2f6fe0', '⛽'],
+  ['data', 'Data & airtime', '#1fa3a3', '📶'],
+  ['food', 'Food', '#e5a91f', '🍲'],
+  ['groceries', 'Groceries', '#3fae6a', '🛒'],
+  ['utilities', 'Light, water & gas', '#f08c2e', '💡'],
+  ['subs', 'Subscriptions', '#c04bd6', '📺'],
+  ['bills', 'Rent & studio bills', '#e2703b', '🏠'],
+  ['health', 'Health & personal care', '#e0506e', '💊'],
+  ['crew', 'Crew & staff', '#2fbf5b', '👥'],
+  ['print', 'Printing & frames', '#7d4be0', '🖼️'],
+  ['gear', 'Gear & repairs', '#e05a9a', '📷'],
+  ['family', 'Family & home', '#4fb3ff', '👨‍👩‍👧'],
+  ['giving', 'Church & giving', '#a8833a', '⛪'],
+  ['fees', 'Fees & e-levy', '#9aa3c4', '🧾'],
+  ['transfer', 'Transfers & cash out', '#5d6a96', '🔁'],
+  ['other', 'Other', '#6b7590', '•'],
 ];
-export const CAT = Object.fromEntries(CATS.map(([k, l, c]) => [k, { l, c }]));
+export const CAT = Object.fromEntries(CATS.map(([k, l, c, i]) => [k, { l, c, i }]));
 
 export const INC = [
   ['job', 'Client job'],
@@ -31,14 +36,18 @@ export const INCL = Object.fromEntries(INC);
 
 export const ACCTS = ['MoMo', 'Access Bank', 'Cash'];
 
-// First matching group wins, so order matters (bills before food: "water bill").
+// First matching group wins, so order matters (utilities before food: "water bill").
 export const KW = [
-  ['bills', ['rent', 'ecg', 'electricity', 'light bill', 'water bill', 'bill', 'office', 'utility', 'prepaid']],
+  ['utilities', ['ecg', 'electricity', 'light bill', 'prepaid', 'power', 'water bill', 'gwcl', 'ghana water', 'gas', 'lpg', 'cylinder', 'utility', 'utilities']],
+  ['subs', ['dstv', 'gotv', 'multichoice', 'startimes', 'netflix', 'spotify', 'showmax', 'youtube', 'apple music', 'icloud', 'apple.com', 'canva', 'adobe', 'capcut', 'chatgpt', 'subscription', 'boomplay', 'audiomack']],
+  ['bills', ['rent', 'bill', 'office']],
   ['transport', ['fuel', 'petrol', 'diesel', 'transport', 'taxi', 'trotro', 'okada', 'bus', 'fare', 'uber', 'bolt', 'yango', 'motor', 'moto', 'shell', 'goil', 'total energies', 'star oil']],
   ['data', ['data', 'airtime', 'bundle', 'internet', 'wifi']],
   ['crew', ['crew', 'staff', 'assistant', 'wage', 'allowance', 'maxwell', 'gideon', 'isaac', 'samuel', 'vitus', 'prosper', 'vannesa']],
   ['print', ['print', 'frame', 'banner', 'lamination', 'photobook', 'ink', 'paper', 'canvas']],
   ['gear', ['repair', 'battery', 'batteries', 'lens', 'memory card', 'sd card', 'cable', 'gear', 'mic', 'tripod', 'drone', 'charger']],
+  ['groceries', ['grocery', 'groceries', 'shoprite', 'melcom', 'maxmart', 'palace', 'china mall', 'provisions', 'foodstuff', 'supermarket', 'market']],
+  ['health', ['pharmacy', 'chemist', 'hospital', 'clinic', 'drug', 'medicine', 'nhis', 'haircut', 'barber', 'salon', 'gym', 'lab test']],
   ['family', ['family', 'wife', 'vida', 'josh', 'junior', 'school', 'fees', 'house', 'cement', 'block', 'rod']],
   ['giving', ['church', 'offering', 'tithe', 'giving', 'donation', 'mass', 'harvest']],
   ['food', ['food', 'lunch', 'breakfast', 'supper', 'dinner', 'water', 'chop', 'snack', 'rice', 'drink', 'restaurant', 'eatery']],

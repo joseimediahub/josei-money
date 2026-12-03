@@ -177,10 +177,18 @@ export class Store {
   async newShortcutKey() {
     const bytes = crypto.getRandomValues(new Uint8Array(24));
     const key = 'jm_' + [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
-    await this.sb.from('inbox_keys').delete().eq('user_id', this.user.id);
+    // One key per phone: making a key keeps the other phones' keys working (newest 5 kept).
     const { error } = await this.sb.from('inbox_keys').insert({ key_hash: await sha256(key), user_id: this.user.id });
     if (error) throw error;
+    const { data: old } = await this.sb.from('inbox_keys').select('key_hash').eq('user_id', this.user.id).order('created_at', { ascending: false });
+    const extra = (old || []).slice(5).map(r => r.key_hash);
+    if (extra.length) await this.sb.from('inbox_keys').delete().in('key_hash', extra);
     return key;
+  }
+  /** Stop every Shortcut key (e.g. a phone was lost). */
+  async clearShortcutKeys() {
+    const { error } = await this.sb.from('inbox_keys').delete().eq('user_id', this.user.id);
+    if (error) throw error;
   }
   inboxUrl() { const c = getConfig(); return c ? c.url + '/functions/v1/inbox' : ''; }
 

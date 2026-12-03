@@ -434,7 +434,7 @@ async function tryUnlock(){$('lockErr').textContent='';if(await bio())$('lock').
 function setEye(){const b=$('eyeBtn');if(!b)return;b.setAttribute('aria-pressed',String(!hideAmts));b.setAttribute('aria-label',hideAmts?'Show amounts':'Hide amounts');b.classList.toggle('on',!hideAmts);try{localStorage.setItem('josei-money-hide',hideAmts?'1':'0')}catch{}}
 async function toggleEye(){if(hideAmts&&!(await bio())){toast(bioLast||'Face ID needed to show amounts',1);return}hideAmts=!hideAmts;setEye();render()}
 /* Sensitive buttons ask for Face ID first (when the lock is on). */
-const GUARD='#rm,#rgo,#bk,#csv2,#signOut,#pf button,#mkKey,#unconf';
+const GUARD='#rm,#rgo,#bk,#csv2,#signOut,#pf button,#mkKey,#clrKeys,#unconf';
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest(GUARD);if(!b||!lockOn()||b.dataset.ok)return;
 e.preventDefault();e.stopImmediatePropagation();bio().then(ok=>{if(!ok){toast(bioLast||'Face ID needed for that',1);return}b.dataset.ok='1';b.click();delete b.dataset.ok})},true);
 document.addEventListener('submit',e=>{if(e.target.id==='pf'&&lockOn()&&!e.target.dataset.ok){e.preventDefault();e.stopImmediatePropagation();
@@ -519,7 +519,7 @@ open(`<h2 id="shT">Settings</h2>
 <h3 class="gh">Security</h3><p class="sub">${lockOn()?'Face ID lock is <b>on</b>. The app asks for Face ID when it opens, and before showing amounts, deleting, restoring or copying backups, changing your password or signing out.':'Lock the app with Face ID (or Touch ID / Windows Hello on a PC). It asks when the app opens and before sensitive actions.'}</p>
 <div class="btns"><button class="btn ${lockOn()?'':'pri'}" type="button" id="lockTgl">${lockOn()?'Turn off Face ID lock':'Turn on Face ID lock'}</button>${lockOn()?'<button class="btn" type="button" id="lockRedo">Set up Face ID again</button>':''}</div>
 <h3 class="gh">Auto-log MoMo &amp; Access Bank alerts (iPhone)</h3>
-${store.signedIn?`<p class="sub">An iPhone Shortcuts automation sends each alert SMS here in the background. Make a key, then follow docs/iphone-shortcuts.md.</p><div class="btns"><button class="btn" id="mkKey">Make Shortcut key</button></div><div id="keyOut"></div>`:'<p class="sub">Set up sync first. Until then, copy an alert and use + → Paste alert.</p>'}
+${store.signedIn?`<p class="sub">An iPhone Shortcuts automation sends each alert SMS here in the background. On <b>each phone</b> that gets the alerts: make a key on that phone, then follow the <a href="https://github.com/joseimediahub/josei-money/blob/main/docs/iphone-shortcuts.md" target="_blank" rel="noopener">iPhone steps</a>. The same alert from two phones is only counted once.</p><div class="btns"><button class="btn" id="mkKey">Make Shortcut key for this phone</button><button class="btn" type="button" id="clrKeys">Stop all keys</button></div><div id="keyOut"></div>`:'<p class="sub">Set up sync first. Until then, copy an alert and use + → Paste alert.</p>'}
 <h3 class="gh">Backup</h3><p class="sub">Copy everything as a backup, or restore from one.</p>
 <div class="btns"><button class="btn" id="bk">Copy backup</button><button class="btn" id="rs">Restore from backup</button><button class="btn" id="csv2">Copy as CSV</button></div>
 <div class="btns"><button class="btn" id="cx">Close</button></div>`);
@@ -553,7 +553,8 @@ if(pw.length<8){$('er').textContent='Use a password of at least 8 characters.';r
 try{await store.setPassword(pw);pwPrompt=false;settingsSheet();toast('Password saved. Use it to sign in on your other devices.',1)}catch(err){$('er').textContent=/different|same/i.test(String(err&&err.message))?'That is already your password.':(err.message||'Could not save the password.')}};
 if($('signOut'))$('signOut').onclick=async()=>{await store.signOut();setStatus();settingsSheet();render()};
 if($('syncNow'))$('syncNow').onclick=async()=>{await syncFromCloud(true);toast('Synced',1)};
-if($('mkKey'))$('mkKey').onclick=async()=>{try{const k=await store.newShortcutKey();$('keyOut').innerHTML=`<div class="calc" style="word-break:break-all"><b>Web address</b><br><span id="ku"></span><br><br><b>Key</b> (shown once — any older key stops working)<br><span id="kk"></span></div><div class="btns"><button class="btn" id="cpK">Copy key</button><button class="btn" id="cpU">Copy web address</button></div>`;
+if($('clrKeys'))$('clrKeys').onclick=async()=>{if(!confirm('Stop every Shortcut key? Alerts stop arriving until you make new keys.'))return;try{await store.clearShortcutKeys();$('keyOut').innerHTML='';toast('All Shortcut keys stopped',1)}catch(err){$('er').textContent='Couldn’t stop the keys: '+(err.message||err)}};
+if($('mkKey'))$('mkKey').onclick=async()=>{try{const k=await store.newShortcutKey();$('keyOut').innerHTML=`<div class="calc" style="word-break:break-all"><b>Web address</b><br><span id="ku"></span><br><br><b>Key</b> (shown once; your other phones’ keys keep working)<br><span id="kk"></span></div><div class="btns"><button class="btn" id="cpK">Copy key</button><button class="btn" id="cpU">Copy web address</button></div>`;
 $('ku').textContent=store.inboxUrl();$('kk').textContent=k;$('cpK').onclick=()=>copy(k);$('cpU').onclick=()=>copy(store.inboxUrl())}catch(err){$('er').textContent='Couldn’t make a key. Did you run supabase/schema.sql? ('+(err.message||err)+')'}};
 $('bk').onclick=()=>copy(JSON.stringify(st),'Backup copied. Paste it into Notes or an email to yourself.');
 $('csv2').onclick=()=>copy(csv(),'Copied, paste into Excel or Sheets');

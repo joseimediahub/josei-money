@@ -43,6 +43,7 @@ Or *"received two thousand rental cash"* for money in.
 Run shortcut C and say "10 water cash", then open the app. You should see **1 new alert**.
 
 ## If something goes wrong
-- **"Unknown key":** make a new key in Settings and paste it into every shortcut (each new key replaces the old one).
+- **"Unknown key":** make a new key in Settings on that phone and paste it into that phone's shortcuts. Each phone has its own key; the newest 5 keys work. **Stop all keys** turns them all off (e.g. a lost phone).
+- **Two phones get the same alert:** set up the automation on both. The app counts each alert once.
 - **Nothing arrives:** check the Message automation is set to **Run Immediately**, and that the alert really contains `GHS`.
 - **Wrong amount or direction:** you can change it before tapping **Add these**. Send the alert text (with the account number removed) to Claude Code to improve the reader.

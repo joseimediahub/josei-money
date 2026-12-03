@@ -87,8 +87,15 @@ const AL=alerts(),exp=T.gin-T.rec,mx=Math.max(T.rec,exp,...T.parts.map(p=>p.v),1
 const t=(k,bg,lab,v,foot)=>`<button class="tile" data-tab="${k}" style="flex-grow:${grow(v)};background:${bg}"><span class="tl">${lab}</span><span class="tv num">${fmt0(v)}</span><span class="tm">${foot}</span></button>`;
 const owe=st.toPay.filter(x=>SEC.toPay.v(x)>0).length,pend=st.pending.filter(x=>!x.done);
 const cls=L.day?(dS>L.day?'over':dS>=L.day*.8?'warn':''):'';
+const hr=new Date().getHours(),hello=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+const wk=addDays(td,-((new Date(td+'T12:00').getDay()+6)%7)),wS=sum(st.spend.filter(x=>x.date>=wk&&x.date<=td));
+const mL=mLimit(),dom=+td.slice(8),dim=new Date(+m.slice(0,4),+m.slice(5),0).getDate(),pace=mL*dom/dim;
+const verdict=!mL?null:mS>mL?['red','Over limit']:mS>pace?['amber','Ahead of pace']:['green','On track'];
 const recent=[...st.spend.map(x=>({...x,dir:'out'})),...st.inc.map(x=>({...x,dir:'in'}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
-return `${AL.length?`<button class="alert a-${AL[0][0]}" id="bell2"><span class="ai">${AL[0][0]==='green'?'✓':'!'}</span><span><b>${AL[0][1]}</b><small>${AL[0][2]}${AL.length>1?` · ${AL.length-1} more alert${AL.length>2?'s':''}`:''}</small></span></button>`:''}
+return `<div class="greet"><div class="av" aria-hidden="true">G</div><div><b>${hello}, George 👋🏾</b><span>${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</span></div></div>
+<div class="qa" role="group" aria-label="Quick actions">
+<button data-qa="voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Voice</span></button><button data-qa="spent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Spent</span></button><button data-qa="recv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span>Received</span></button><button data-qa="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Paste alert</span></button><button data-qa="ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.9L19 9.7l-4.9 1.8L12 16.5l-1.8-4.9L5 9.7l5.2-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg><span>Ask</span></button></div>
+${AL.length?`<button class="alert a-${AL[0][0]}" id="bell2"><span class="ai">${AL[0][0]==='green'?'✓':'!'}</span><span><b>${AL[0][1]}</b><small>${AL[0][2]}${AL.length>1?` · ${AL.length-1} more alert${AL.length>2?'s':''}`:''}</small></span></button>`:''}
 <div class="top2">
 <section class="tile hero"><span class="tl">Net balance · ${esc(st.month)}</span><span class="big num ${T.net<0?'neg':''}">${fmt0(T.net)}</span>
 <button class="goal" id="goalBtn"><div class="gb"><i style="width:${pct}%"></i></div><div class="gt"><span>${Math.round(pct)}% of your ${fmt0(st.goal)} goal</span><span>${T.net>=st.goal?'Goal reached':fmt0(st.goal-Math.max(0,T.net))+' to go'}</span></div></button>
@@ -99,6 +106,10 @@ ${L.day?`<div class="gb" style="margin-top:8px"><i style="width:${Math.min(100,d
 <div class="pair"><div><span>Out today</span><b class="out">${fmt0(dS)}</b></div><div><span>In today</span><b class="in">${fmt0(dI)}</b></div></div>
 <span class="tm" style="margin-top:8px">${MN[+m.slice(5)-1]}: <span class="in">${fmt0(mI)} in</span> · <span class="out">${fmt0(mS)} out</span>${mLimit()?` · limit ${fmt0(mLimit())}`:''}</span></button>
 </div>
+<div class="strip"><div><span>Today</span><b class="num">${fmt0(dS)}</b></div><div><span>This week</span><b class="num">${fmt0(wS)}</b></div><div><span>This month</span><b class="num">${fmt0(mS)}</b></div><div><span>Income · ${MN[+m.slice(5)-1].slice(0,3)}</span><b class="num in">${fmt0(mI)}</b></div></div>
+${mL?`<button class="tile left" data-tab="budget"><span class="lrow"><span class="tl">What’s left this month</span><span class="chip c-${verdict[0]}">${verdict[1]}</span></span>
+<span class="big num ${mS>mL?'neg':''}">${fmt0(Math.abs(mL-mS))}</span><span class="tm">${mS>mL?'over your':'left of your'} ${fmt0(mL)} monthly limit · ${Math.round(mS/mL*100)}% used · day ${dom} of ${dim}</span>
+<div class="gb"><i style="width:${Math.min(100,mS/mL*100)}%;--c:${verdict[0]==='red'?'#ff5a6e':verdict[0]==='amber'?'#f0a020':'#5fe08a'}"></i><b class="pace" style="left:${Math.min(100,dom/dim*100)}%"></b></div></button>`:''}
 <h3 class="gh">Money I have</h3><div class="flow">
 ${ACCTS.map(a=>{const v=st.accts[a];return `<button class="tile" data-acct="${a}" style="flex-grow:1;background:${ACOL[a]};color:${a==='MoMo'?'#1b1600':'#fff'}"><span class="tl">${a}</span><span class="tv num">${v?fmt(v.bal):'Not set'}</span><span class="tm">${v?'As of '+dayLabel(v.at):'Tap to enter your balance'}</span></button>`}).join('')}
 </div>
@@ -351,6 +362,13 @@ $('cx').onclick=()=>{askCtl?.abort();hush();close()};$('fm').onsubmit=e=>{e.prev
 if($('say'))$('say').onclick=()=>speak($('ans').textContent);
 if($('askMic'))$('askMic').onclick=()=>listen(t=>{$('fm').elements.q.value=t},t=>{opt.speak=true;$('fm').elements.q.value=t;run(t)});
 if(preset){$('fm').elements.q.value=preset;run(preset)}else setTimeout(()=>$('fm').elements.q.focus(),60)}
+/* ---------- Themes (remembered on each device) ---------- */
+const THEMES=[['midnight','Midnight Glass','#1d2b63','#e0a923'],['violet','Royal Violet','#5b2be0','#c026d3'],['ocean','Ocean Blue','#0c3a6b','#2f8cff'],['kente','Kente Gold','#0f5132','#e0a923'],['daylight','Daylight','#eef1f8','#2f6fe0']];
+const THEME_BAR={midnight:'#070a16',violet:'#0d0820',ocean:'#061a33',kente:'#0b120c',daylight:'#eef1f8'};
+const curTheme=()=>document.documentElement.dataset.theme||'midnight';
+function setTheme(t){if(!THEME_BAR[t])t='midnight';document.documentElement.dataset.theme=t;try{localStorage.setItem('josei-money-theme',t)}catch{}
+const mt=document.querySelector('meta[name=theme-color]');if(mt)mt.content=THEME_BAR[t];render()}
+
 /* ---------- Voice: speak to log money or ask a question ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition,TTS='speechSynthesis' in window;
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -493,6 +511,7 @@ const acct=!store.configured?`<p class="sub">Sync keeps your iPhone, iPad and PC
 <form id="pf"><label class="fld"><span>${pwPrompt?'Choose your password (8+ characters), then use it on every device':'New password'}</span><input name="pw" type="password" autocomplete="new-password" minlength="8"></label>
 <div class="btns"><button class="btn ${pwPrompt?'pri':''}">${pwPrompt?'Save password':'Change password'}</button></div></form>`;
 open(`<h2 id="shT">Settings</h2>
+<h3 class="gh">Appearance</h3><div class="themes" role="radiogroup" aria-label="Theme">${THEMES.map(([k,l,a,b])=>`<button type="button" role="radio" aria-checked="${curTheme()===k}" data-theme-pick="${k}"><i style="background:linear-gradient(135deg,${a},${b})"></i><span>${l}</span></button>`).join('')}</div>
 <h3 class="gh">Sync across iPhone, iPad and PC</h3>${acct}<div class="err" id="er"></div>
 <h3 class="gh">Security</h3><p class="sub">${lockOn()?'Face ID lock is <b>on</b>. The app asks for Face ID when it opens, and before showing amounts, deleting, restoring or copying backups, changing your password or signing out.':'Lock the app with Face ID (or Touch ID / Windows Hello on a PC). It asks when the app opens and before sensitive actions.'}</p>
 <div class="btns"><button class="btn ${lockOn()?'':'pri'}" type="button" id="lockTgl">${lockOn()?'Turn off Face ID lock':'Turn on Face ID lock'}</button>${lockOn()?'<button class="btn" type="button" id="lockRedo">Set up Face ID again</button>':''}</div>
@@ -502,6 +521,7 @@ ${store.signedIn?`<p class="sub">An iPhone Shortcuts automation sends each alert
 <div class="btns"><button class="btn" id="bk">Copy backup</button><button class="btn" id="rs">Restore from backup</button><button class="btn" id="csv2">Copy as CSV</button></div>
 <div class="btns"><button class="btn" id="cx">Close</button></div>`);
 $('cx').onclick=close;
+$('sheet').querySelectorAll('[data-theme-pick]').forEach(b=>b.onclick=()=>{setTheme(b.dataset.themePick);$('sheet').querySelectorAll('[data-theme-pick]').forEach(x=>x.setAttribute('aria-checked',String(x===b)))});
 $('lockTgl').onclick=async()=>{$('er').textContent='';try{if(lockOn()){if(!pwOK&&!(await bio())){$('er').textContent=bioLast+' You can also lock the app, tap “Use my password instead”, then turn it off.';return}lockOff();toast('Face ID lock is off',1)}else{
 if(!store.signedIn){$('er').textContent='Sign in first, so you can always get back in with your password if Face ID fails.';return}
 if(bioOK===false){$('er').textContent='This device has no Face ID / fingerprint unlock that the app can use. On iPhone check Settings → Face ID & Passcode, and that a passcode is set.';return}
@@ -580,7 +600,9 @@ $('lockPw').onclick=()=>{$('lockPwF').hidden=false;$('lockPwF').elements.pw.focu
 $('lockPwF').onsubmit=async e=>{e.preventDefault();$('lockErr').textContent='';try{await store.signIn(store.email,$('lockPwF').elements.pw.value);$('lockPwF').elements.pw.value='';pwOK=true;$('lock').hidden=true;toast('Unlocked. If Face ID keeps failing: Settings → Security → Set up Face ID again.',1)}catch{$('lockErr').textContent='Wrong password.'}};
 if(lockOn())showLock();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')lastAway=Date.now();else if(lockOn()&&lastAway&&Date.now()-lastAway>60000)showLock()});
-document.addEventListener('click',e=>{if(e.target.closest('#micBtn'))voiceSheet();else if(e.target.closest('#gear'))settingsSheet();else if(e.target.closest('#inboxBtn'))openInbox()});
+document.addEventListener('click',e=>{const qa=e.target.closest('[data-qa]');if(qa){const k=qa.dataset.qa;
+if(k==='voice')voiceSheet();else if(k==='ask'){if(store.signedIn)askSheet();else toast('Sign in (gear → Settings) to use Ask.',1)}else logSheet(null,k);return}
+if(e.target.closest('#micBtn'))voiceSheet();else if(e.target.closest('#gear'))settingsSheet();else if(e.target.closest('#inboxBtn'))openInbox()});
 (async()=>{const on=await store.connect();$('askBtn').hidden=!on;if(!$('lock').hidden){$('lockPw').hidden=!on;$('lockEm').textContent=store.email}setStatus();if(on){await syncFromCloud();render();if(fromLink){pwPrompt=fromLink==='recovery';settingsSheet()}}})();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncFromCloud();render()}});
 addEventListener('online',()=>{store.push();syncFromCloud()});

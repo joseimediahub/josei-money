@@ -386,6 +386,15 @@ const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),unb64=s=>Uint8Array
 const lockOn=()=>{try{return !!localStorage.getItem(LOCK_KEY)}catch{return false}};
 function lockOff(){try{localStorage.removeItem(LOCK_KEY)}catch{}}
 async function bioAvailable(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch{return false}}
+// Checked ahead of time: Safari only allows Face ID straight after a tap, with no waiting in between.
+let bioOK=null;bioAvailable().then(v=>{bioOK=v});
+const bioErr=e=>{const n=e&&e.name||'',m=e&&e.message||String(e||'');
+if(n==='NotAllowedError')return 'Face ID was cancelled or not allowed. Tap the button again and look at the phone. ('+m+')';
+if(n==='InvalidStateError')return 'This device already has a JOsei Money lock. Turn it off and on again. ('+m+')';
+if(n==='SecurityError')return 'Face ID can only be used from the real app address (joseimediahub.github.io). ('+m+')';
+if(n==='NotSupportedError')return 'This browser can’t use Face ID here. On iPhone open the app from the home-screen icon or Safari. ('+m+')';
+return 'Face ID didn’t work: '+(n?n+': ':'')+m};
+let bioLast='';
 async function lockSetup(){const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'JOsei Money'},
 user:{id:crypto.getRandomValues(new Uint8Array(16)),name:store.email||'JOsei Money',displayName:'JOsei Money lock'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
 authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
@@ -393,16 +402,16 @@ localStorage.setItem(LOCK_KEY,b64(c.rawId))}
 /** Ask for Face ID. Resolves true when the person is verified (or no lock is set). */
 async function bio(){if(!lockOn())return true;try{const a=await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),
 allowCredentials:[{type:'public-key',id:unb64(localStorage.getItem(LOCK_KEY))}],userVerification:'required',timeout:60000}});
-const f=new Uint8Array(a.response.authenticatorData)[32];return !!(f&4)}catch{return false}}
+const f=new Uint8Array(a.response.authenticatorData)[32];bioLast=f&4?'':'Face ID wasn’t confirmed.';return !!(f&4)}catch(e){bioLast=bioErr(e);return false}}
 let lastAway=0;
 function showLock(){if(!lockOn())return;hideAmts=true;setEye();render();close();$('lock').hidden=false;$('lockErr').textContent='';$('lockPwF').hidden=true;$('lockEm').textContent=store.email||'your account';$('lockPw').hidden=!store.signedIn}
-async function tryUnlock(){$('lockErr').textContent='';if(await bio())$('lock').hidden=true;else $('lockErr').textContent='Not unlocked. Try again, or use your password.'}
+async function tryUnlock(){$('lockErr').textContent='';if(await bio())$('lock').hidden=true;else $('lockErr').textContent=(bioLast||'Not unlocked.')+' Try again, or use your password.'}
 function setEye(){const b=$('eyeBtn');if(!b)return;b.setAttribute('aria-pressed',String(!hideAmts));b.setAttribute('aria-label',hideAmts?'Show amounts':'Hide amounts');b.classList.toggle('on',!hideAmts);try{localStorage.setItem('josei-money-hide',hideAmts?'1':'0')}catch{}}
-async function toggleEye(){if(hideAmts&&!(await bio())){toast('Face ID needed to show amounts',1);return}hideAmts=!hideAmts;setEye();render()}
+async function toggleEye(){if(hideAmts&&!(await bio())){toast(bioLast||'Face ID needed to show amounts',1);return}hideAmts=!hideAmts;setEye();render()}
 /* Sensitive buttons ask for Face ID first (when the lock is on). */
 const GUARD='#rm,#rgo,#bk,#csv2,#signOut,#pf button,#mkKey,#unconf';
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest(GUARD);if(!b||!lockOn()||b.dataset.ok)return;
-e.preventDefault();e.stopImmediatePropagation();bio().then(ok=>{if(!ok){toast('Face ID needed for that',1);return}b.dataset.ok='1';b.click();delete b.dataset.ok})},true);
+e.preventDefault();e.stopImmediatePropagation();bio().then(ok=>{if(!ok){toast(bioLast||'Face ID needed for that',1);return}b.dataset.ok='1';b.click();delete b.dataset.ok})},true);
 document.addEventListener('submit',e=>{if(e.target.id==='pf'&&lockOn()&&!e.target.dataset.ok){e.preventDefault();e.stopImmediatePropagation();
 bio().then(ok=>{if(!ok){toast('Face ID needed for that',1);return}e.target.dataset.ok='1';e.target.requestSubmit();delete e.target.dataset.ok})}},true);
 
@@ -489,10 +498,10 @@ ${store.signedIn?`<p class="sub">An iPhone Shortcuts automation sends each alert
 <div class="btns"><button class="btn" id="bk">Copy backup</button><button class="btn" id="rs">Restore from backup</button><button class="btn" id="csv2">Copy as CSV</button></div>
 <div class="btns"><button class="btn" id="cx">Close</button></div>`);
 $('cx').onclick=close;
-$('lockTgl').onclick=async()=>{$('er').textContent='';try{if(lockOn()){if(!(await bio()))return;lockOff();toast('Face ID lock is off',1)}else{
+$('lockTgl').onclick=async()=>{$('er').textContent='';try{if(lockOn()){if(!(await bio())){$('er').textContent=bioLast;return}lockOff();toast('Face ID lock is off',1)}else{
 if(!store.signedIn){$('er').textContent='Sign in first, so you can always get back in with your password if Face ID fails.';return}
-if(!(await bioAvailable())){$('er').textContent='This device has no Face ID / fingerprint unlock that the app can use.';return}
-await lockSetup();toast('Face ID lock is on',1)}settingsSheet()}catch(e){$('er').textContent=e&&e.name==='NotAllowedError'?'Face ID was cancelled.':'Couldn’t set up Face ID: '+(e.message||e)}};
+if(bioOK===false){$('er').textContent='This device has no Face ID / fingerprint unlock that the app can use. On iPhone check Settings → Face ID & Passcode, and that a passcode is set.';return}
+await lockSetup();toast('Face ID lock is on',1)}settingsSheet()}catch(e){$('er').textContent=bioErr(e)}};
 if($('cf'))$('cf').onsubmit=async e=>{e.preventDefault();const f=$('cf').elements;if(!/^https:\/\/.+/.test(f.url.value.trim())||f.key.value.trim().length<20){$('er').textContent='Check the URL and key.';return}
 setConfig({url:f.url.value,anonKey:f.key.value});await store.connect();settingsSheet()};
 if($('unconf'))$('unconf').onclick=async()=>{setConfig(null);await store.connect();settingsSheet()};

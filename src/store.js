@@ -96,12 +96,35 @@ export class Store {
   async push() {
     if (!this.signedIn || !this.pending || this.pushing) return;
     this.pushing = true;
-    const state = this.pending; this.pending = null;
+    let state = this.pending; this.pending = null;
     try {
-      const at = new Date().toISOString();
-      const { error } = await this.sb.from('ledgers').upsert({ user_id: this.user.id, data: state, updated_at: at });
-      if (error) throw error;
-      const m = this.meta(); m.syncedAt = Date.parse(at); write(META_KEY, m);
+      let done = false;
+      for (let tries = 0; tries < 5 && !done; tries++) {
+        const { data: cur, error: e1 } = await this.sb.from('ledgers').select('data, updated_at').eq('user_id', this.user.id).maybeSingle();
+        if (e1) throw e1;
+        // Another phone or the tablet saved since this device last synced: combine, don't overwrite.
+        if (cur && this.merge && Date.parse(cur.updated_at) > (this.meta().syncedAt || 0)) {
+          state = this.merge(cur.data, state);
+          write(DATA_KEY, state);
+          if (this.onMerged) this.onMerged(state);
+        }
+        const at = new Date().toISOString();
+        const res = cur
+          // Only saves if nobody else saved in the meantime; otherwise go round again and combine.
+          ? await this.sb.from('ledgers').update({ data: state, updated_at: at }).eq('user_id', this.user.id).eq('updated_at', cur.updated_at).select('user_id')
+          : await this.sb.from('ledgers').insert({ user_id: this.user.id, data: state, updated_at: at }).select('user_id');
+        if (res.error) { if (!cur && res.error.code === '23505') continue; throw res.error; }
+        if (res.data && res.data.length) {
+          done = true;
+          const m = this.meta(); m.syncedAt = Date.parse(at); write(META_KEY, m);
+        }
+      }
+      if (!done) { // fallback: plain save of the already-combined copy (never worse than before)
+        const at = new Date().toISOString();
+        const { error } = await this.sb.from('ledgers').upsert({ user_id: this.user.id, data: state, updated_at: at });
+        if (error) throw error;
+        const m = this.meta(); m.syncedAt = Date.parse(at); write(META_KEY, m);
+      }
       this.onStatus('Synced', 'ok');
     } catch {
       this.pending = this.pending || state;
@@ -127,6 +150,13 @@ export class Store {
     const remoteAt = Date.parse(data.updated_at);
     const m = this.meta();
     const newer = remoteAt > (m.updatedAt || 0) || !m.updatedAt;
+    const unsynced = m.syncedAt && m.updatedAt > m.syncedAt;
+    const local = read(DATA_KEY, null);
+    if (remoteAt > (m.syncedAt || 0) && unsynced && local && this.merge) {
+      const merged = this.merge(data.data, local);
+      write(DATA_KEY, merged); m.syncedAt = remoteAt; m.updatedAt = Date.now(); write(META_KEY, m);
+      return { data: merged, newer: true, merged: true };
+    }
     if (newer) { write(DATA_KEY, data.data); m.updatedAt = remoteAt; m.syncedAt = remoteAt; write(META_KEY, m); }
     return { data: data.data, newer };
   }

@@ -93,6 +93,7 @@ const SPLIT = /\n\s*\n|(?=\b(?:Payment made for|Payment received for|You have re
  */
 export function parseAlerts(text, { seen = [], today = todayISO() } = {}) {
   const parts = String(text).split(SPLIT).map(x => (x || '').trim()).filter(x => x.length > 3);
+  const batch = new Set(); // the same alert pasted or forwarded twice (e.g. from two phones)
   return parts.map(raw => {
     const s = raw.replace(/\s+/g, ' ');
     const lo = s.toLowerCase();
@@ -148,7 +149,8 @@ export function parseAlerts(text, { seen = [], today = todayISO() } = {}) {
 
     const tx = s.match(/\b(?:transaction\s*id|trans(?:action)?\.?\s*id|txn\s*id|financial transaction id|ref(?:erence)?\s*no)\s*[:.]?\s*([A-Za-z0-9]{5,})/i);
     R.key = hash(R.acct + '|' + (tx ? tx[1] : R.date + '|' + R.amt + '|' + R.dir + '|' + (R.bal ?? '') + '|' + party));
-    R.dup = seen.includes(R.key);
+    R.dup = seen.includes(R.key) || batch.has(R.key);
+    batch.add(R.key);
     R.cat = R.dir === 'out' ? (guessCat(party + ' ' + refT + ' ' + lo.slice(0, 40)) || (/cash out|withdraw/.test(lo) ? 'transfer' : 'other')) : '';
     R.src = R.dir === 'in' ? (/deposit|transfer/.test(lo) ? 'transfer' : 'job') : '';
     return R;

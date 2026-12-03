@@ -3,6 +3,7 @@
 import './styles.css';
 import { CATS, CAT, INC, INCL, KW, ACCTS, todayISO, addDays, okDate, pad, parseQuick, parseAlerts, guessCat } from './parse.js';
 import { Store, getConfig, setConfig } from './store.js';
+import { mergeLedgers, itemIds } from './merge.js';
 // The owner's workbook (seed/*.json) is private: it is never uploaded (see .gitignore) and never built into the
 // online app. It loads only when running locally (npm run dev) on a device that has no saved data yet.
 const seedFiles=import.meta.env.DEV?import.meta.glob('../seed/*.json',{import:'default'}):{};
@@ -35,12 +36,13 @@ const mLabel=m=>MN[+m.slice(5,7)-1]+' '+m.slice(0,4);
 const daysIn=m=>new Date(+m.slice(0,4),+m.slice(5,7),0).getDate();
 const shiftM=(m,n)=>{const d=new Date(+m.slice(0,4),+m.slice(5,7)-1+n,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
 const dayLabel=s=>s===today()?'Today':s===addDays(today(),-1)?'Yesterday':new Date(s+'T12:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
-const blank=()=>{const o={month:'November 2026',goal:100000,budgets:{},spend:[],inc:[],limits:{day:0,month:0,strict:false},accts:{},seen:[]};ORDER.forEach(k=>o[k]=[]);return o};
+const blank=()=>{const o={month:'November 2026',goal:100000,budgets:{},spend:[],inc:[],limits:{day:0,month:0,strict:false},accts:{},seen:[],del:[]};ORDER.forEach(k=>o[k]=[]);return o};
 const norm=d=>{const o=blank();if(!d)return o;if(typeof d.month==='string')o.month=d.month;if(+d.goal>0)o.goal=+d.goal;
 if(d.budgets&&typeof d.budgets==='object')CATS.forEach(([k])=>{if(+d.budgets[k]>0)o.budgets[k]=+d.budgets[k]});
 if(d.limits&&typeof d.limits==='object')o.limits={day:+d.limits.day>0?+d.limits.day:0,month:+d.limits.month>0?+d.limits.month:0,strict:!!d.limits.strict};
 if(d.accts&&typeof d.accts==='object')ACCTS.forEach(a=>{const v=d.accts[a];if(v&&isFinite(+v.bal))o.accts[a]={bal:+v.bal,at:okDate(v.at)?v.at:today()}});
 if(Array.isArray(d.seen))o.seen=d.seen.filter(s=>typeof s==='string').slice(-600);
+if(Array.isArray(d.del))o.del=d.del.filter(s=>typeof s==='string').slice(-2000);
 ['spend','inc',...ORDER].forEach(k=>{if(Array.isArray(d[k]))o[k]=d[k].filter(x=>x&&typeof x==='object').map(x=>({...x,id:String(x.id||uid())}))});
 o.spend=o.spend.filter(x=>okDate(x.date));o.spend.forEach(x=>{if(!CAT[x.cat])x.cat='other'});
 o.inc=o.inc.filter(x=>okDate(x.date));o.inc.forEach(x=>{if(!INCL[x.src])x.src='other'});return o};
@@ -217,7 +219,8 @@ function go(v){if(v==='ledger')v=lsec;if(SEC[v])lsec=v;if(v!==view){q='';fil=''}
 
 /* ---------- saving ---------- */
 function persist(){store.save(JSON.parse(JSON.stringify(st)))}
-function change(fn,msg){if(readOnly)return;undoSnap=JSON.stringify(st);fn();persist();render();if(msg)toast(msg)}
+function change(fn,msg){if(readOnly)return;undoSnap=JSON.stringify(st);const was=itemIds(st);fn();const now=itemIds(st);
+was.forEach(x=>{if(!now.has(x)&&!st.del.includes(x))st.del.push(x)});st.del=st.del.slice(-2000);persist();render();if(msg)toast(msg)}
 function toast(t,nu){$('toastT').textContent=t;$('undo').hidden=!!nu;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),5500)}
 $('undo').onclick=()=>{if(!undoSnap)return;st=norm(JSON.parse(undoSnap));undoSnap=null;persist();render();$('toast').classList.remove('on')};
 function moveBal(acct,delta,bal,date){if(!ACCTS.includes(acct))return;if(bal!=null&&isFinite(bal)){st.accts[acct]={bal:+bal,at:date||today()};return}const a=st.accts[acct];if(a)a.bal=Math.round((a.bal+delta)*100)/100}
@@ -257,7 +260,7 @@ if(fm.elements.job)fm.elements.job.onchange=()=>{const it=st.cashIn.find(i=>i.id
 if($('smart')){const sm=$('smart');setTimeout(()=>sm.focus(),60);sm.oninput=()=>{const r=parse(sm.value);
 if(r.amt!=null)fm.elements.amt.value=r.amt;if(r.acct)fm.elements.acct.value=r.acct;if(r.cat)fm.elements.cat.value=r.cat;if(r.date)fm.elements.date.value=r.date;fm.elements.note.value=r.note||'';
 const u=$('und');u.hidden=!sm.value.trim();u.innerHTML='Understood: '+[r.amt!=null?fmt(r.amt):'amount?',CAT[r.cat||fm.elements.cat.value].l,fm.elements.acct.value,dayLabel(fm.elements.date.value)].map(v=>`<span>${esc(v)}</span>`).join('')}}
-if($('alertTx')){const ta=$('alertTx');const pv=()=>{found=parseAlerts(ta.value,{seen:st.seen,today:today()});$('prev').innerHTML=found.length?`<ul class="prev">${found.map((r,j)=>`<li><input type="checkbox" data-pi="${j}" ${r.dup?'':'checked'} aria-label="Include"><span>${esc(r.note)}<br><small style="color:var(--mute)">${r.acct} · ${dayLabel(r.date)}${r.dup?' · already logged':''}</small></span><span class="pa ${r.dir}">${r.dir==='in'?'+':'−'}${fmt(r.amt).replace('−','')}</span>
+if($('alertTx')){const ta=$('alertTx');const pv=()=>{found=parseAlerts(ta.value,{seen:[...st.seen,...st.spend.map(x=>x.k),...st.inc.map(x=>x.k)].filter(Boolean),today:today()});$('prev').innerHTML=found.length?`<ul class="prev">${found.map((r,j)=>`<li><input type="checkbox" data-pi="${j}" ${r.dup?'':'checked'} aria-label="Include"><span>${esc(r.note)}<br><small style="color:var(--mute)">${r.acct} · ${dayLabel(r.date)}${r.dup?' · already logged':''}</small></span><span class="pa ${r.dir}">${r.dir==='in'?'+':'−'}${fmt(r.amt).replace('−','')}</span>
 <span class="pm">${r.fee?`Fee/e-levy ${fmt(r.fee)} also logged · `:''}${r.bal!=null?`New ${r.acct} balance ${fmt(r.bal)}`:''}</span>
 <select data-pc="${j}" aria-label="Type">${r.dir==='in'?INC.map(([k,l])=>`<option value="in:${k}" ${r.src===k?'selected':''}>Money in · ${l}</option>`).join('')+`<option value="out:other">Actually money out</option>`:CATS.map(([k,l])=>`<option value="out:${k}" ${r.cat===k?'selected':''}>Money out · ${l}</option>`).join('')+`<option value="in:other">Actually money in</option>`}</select></li>`).join('')}</ul>`:(ta.value.trim()?'<p class="err">I couldn’t find an amount in that message. Check it’s the full alert, or log it with Spent / Received.</p>':'')};
 ta.oninput=pv;pv();setTimeout(()=>ta.focus(),60)}
@@ -268,8 +271,8 @@ fm.onsubmit=e=>{e.preventDefault();$('er').textContent='';
 if(tab==='alert'){const chosen=found.map((r,j)=>({r,on:fm.querySelector(`[data-pi="${j}"]`)?.checked,t:fm.querySelector(`[data-pc="${j}"]`)?.value})).filter(c=>c.on);
 if(!chosen.length){$('er').textContent=found.length?'Tick at least one alert.':'Paste an alert first.';return}
 let ni=0,no=0;change(()=>{chosen.forEach(({r,t})=>{const [d,k]=(t||'out:other').split(':');
-if(d==='in'){st.inc.push({id:uid(),amt:r.amt,acct:r.acct,src:INCL[k]?k:'other',note:r.note,date:r.date});ni+=r.amt;moveBal(r.acct,r.amt,r.bal,r.date)}
-else{st.spend.push({id:uid(),amt:r.amt,acct:r.acct,cat:CAT[k]?k:'other',note:r.note,date:r.date});no+=r.amt;if(r.fee)st.spend.push({id:uid(),amt:r.fee,acct:r.acct,cat:'fees',note:'Fee / e-levy · '+r.note,date:r.date});moveBal(r.acct,-(r.amt+r.fee),r.bal,r.date)}
+if(d==='in'){st.inc.push({id:uid(),k:r.key,amt:r.amt,acct:r.acct,src:INCL[k]?k:'other',note:r.note,date:r.date});ni+=r.amt;moveBal(r.acct,r.amt,r.bal,r.date)}
+else{st.spend.push({id:uid(),k:r.key,amt:r.amt,acct:r.acct,cat:CAT[k]?k:'other',note:r.note,date:r.date});no+=r.amt;if(r.fee)st.spend.push({id:uid(),k:r.key+':fee',amt:r.fee,acct:r.acct,cat:'fees',note:'Fee / e-levy · '+r.note,date:r.date});moveBal(r.acct,-(r.amt+r.fee),r.bal,r.date)}
 if(!st.seen.includes(r.key))st.seen.push(r.key)});st.seen=st.seen.slice(-600)});if(inboxIds.length){store.markInbox(inboxIds);inboxIds=[];refreshInboxBadge(0)}toast(`Added ${chosen.length} alert${chosen.length>1?'s':''}${ni?' · +'+fmt0(ni):''}${no?' · −'+fmt0(no):''}`);close();return}
 const a=num(fm.elements.amt.value);if(a<=0){$('er').textContent='Enter the amount.';return}
 if(tab==='recv'){const o={amt:a,acct:fm.elements.acct.value,src:fm.elements.src.value,note:fm.elements.note.value.trim(),date:fm.elements.date.value||today()};const job=fm.elements.job?.value;
@@ -565,7 +568,7 @@ function setStatus(t,kind){const c={ok:'#4fd18b',local:'#e0a923',busy:'#e0a923',
 sync(t||(store.signedIn?'Synced':store.configured?'Not signed in':'On this device'),c)}
 async function syncFromCloud(force){
 if(!store.signedIn||(store.dirty&&!force))return;
-try{const r=await store.pull();if(r&&r.newer&&r.data){st=norm(r.data);if(!ed)render()}else if(r&&!r.data){if(!blankData(st))persist()}else if(r&&!r.newer&&store.meta().updatedAt>store.meta().syncedAt){persist()}setStatus('Synced','ok')}
+try{const r=await store.pull();if(r&&r.newer&&r.data){st=norm(r.data);if(r.merged)persist();if(!ed)render()}else if(r&&!r.data){if(!blankData(st))persist()}else if(r&&!r.newer&&store.meta().updatedAt>store.meta().syncedAt){persist()}setStatus('Synced','ok')}
 catch{setStatus(navigator.onLine?'Sync failed':'Offline, saved on this device','warn')}
 checkInbox()}
 function refreshInboxBadge(n){const b=$('inboxBtn');b.hidden=!n;b.textContent=n+' new alert'+(n===1?'':'s')}
@@ -573,7 +576,7 @@ let inboxRows=[];
 async function checkInbox(){if(!store.signedIn)return;inboxRows=await store.inbox();refreshInboxBadge(inboxRows.length)}
 function openInbox(){if(!inboxRows.length)return;inboxIds=inboxRows.map(r=>r.id);logSheet(null,'alert',inboxRows.map(r=>r.text).join('\n\n'))}
 async function afterSignIn(){setStatus('Syncing…','busy');const r=await store.pull().catch(()=>null);
-if(r&&r.data&&r.newer){st=norm(r.data);render()}else if(r&&!r.data&&blankData(st)){}else persist();await checkInbox();setStatus()}
+if(r&&r.data&&r.newer){st=norm(r.data);if(r.merged)persist();render()}else if(r&&!r.data&&blankData(st)){}else persist();await checkInbox();setStatus()}
 
 /* ---------- Siri / Shortcut links: ?log=50 fuel momo  ?sms=<alert text>  ?add=spent|recv|alert ---------- */
 function handleLinks(){let p;try{p=new URLSearchParams(location.search)}catch{return}
@@ -585,6 +588,9 @@ else if(['spent','recv','alert'].includes(add))logSheet(null,add)}
 
 /* ---------- start ---------- */
 const store=new Store({onStatus:setStatus});
+// Two devices saved before syncing: keep both sets of changes, count each alert once.
+store.merge=mergeLedgers;
+store.onMerged=d=>{st=norm(mergeLedgers(d,JSON.parse(JSON.stringify(st))));if(!ed)render()};
 // Arrived from a Supabase email link (password reset / confirm)? Supabase reads the tokens from the address.
 const fromLink=(/[#&?]type=(recovery|signup|magiclink|invite|email)/.exec(location.hash+location.search)||[])[1]||'';
 let pwPrompt=false;

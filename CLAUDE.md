@@ -19,7 +19,8 @@ An installable web app (PWA), built with Vite and vanilla JS with no framework. 
   (last write wins, compared by `updated_at`). It also handles the SMS `inbox`, Shortcut keys and the `ask` function.
 - `supabase/schema.sql`: tables with row-level security. `supabase/functions/inbox` takes POSTs from iPhone Shortcuts
   (header `x-inbox-key`; only its SHA-256 hash is stored). `supabase/functions/ask` calls the Claude API with
-  `ANTHROPIC_API_KEY` (model in `ANTHROPIC_MODEL`, default `claude-sonnet-5-5`).
+  `ANTHROPIC_API_KEY` (model in `ANTHROPIC_MODEL`, default `claude-sonnet-5-5`). It checks the caller's login itself
+  (`auth.getUser`), because the gateway's JWT check also accepts the public anon key; `ASK_EMAILS` can limit it further.
 - `public/sw.js`: offline cache. Bump `VERSION` when changing the caching rules.
 - `seed/josei-november-2026.json`: his November workbook. PRIVATE: git-ignored and never built into the online app.
   It loads only under `npm run dev` on a device with no data; sign in there and it syncs to Supabase.

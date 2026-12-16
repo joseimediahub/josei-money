@@ -2,8 +2,14 @@
 // Your Anthropic API key stays here on Supabase, never on your phone:
 //   supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
 //   supabase functions deploy ask
-// Only signed-in users can call it (Supabase checks the login token).
+// Only a signed-in person can call it. Supabase's own JWT check also lets the public anon key through
+// (it is a valid token too, and it sits in the web page), so the login is checked again below.
+// Optional: limit it to your own account with  supabase secrets set ASK_EMAILS=you@example.com
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
 const KEY = Deno.env.get('ANTHROPIC_API_KEY');
+const auth = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!);
+const ALLOWED = (Deno.env.get('ASK_EMAILS') ?? '').toLowerCase().split(/[\s,]+/).filter(Boolean);
 const MODEL = Deno.env.get('ANTHROPIC_MODEL') ?? 'claude-sonnet-5-5';
 
 const cors = {
@@ -16,6 +22,10 @@ const reply = (status: number, body: unknown) =>
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (!KEY) return reply(500, { error: 'ANTHROPIC_API_KEY is not set on Supabase' });
+  const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const { data: who } = await auth.auth.getUser(jwt);
+  if (!who?.user) return reply(401, { error: 'Please sign in again.' });
+  if (ALLOWED.length && !ALLOWED.includes(String(who.user.email ?? '').toLowerCase())) return reply(403, { error: 'This account cannot use Ask.' });
   let body: { mode?: string; prompt?: string };
   try { body = await req.json(); } catch { return reply(400, { error: 'Bad request' }); }
   const prompt = String(body.prompt ?? '').slice(0, 60000);

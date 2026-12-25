@@ -95,7 +95,7 @@ const QA=[['spent','Spent','<path d="M7 17L17 7M9 7h8v8"/>'],['recv','Received',
 ['bills','Bills','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'],['voice','Voice','<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'],['ask','Ask','<path d="M12 3l1.8 4.9L19 9.7l-4.9 1.8L12 16.5l-1.8-4.9L5 9.7l5.2-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/>'],['week','This week','<path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/>']];
 const ago=t=>{const m=Math.floor((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h ago':new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short'})};
 /** The line under the balances: says honestly whether this device matches the cloud. Tap to refresh. */
-function updLine(){const s=store,[c,t]=!s.configured?['','Saved on this device only']:!s.signedIn?['warn','Not signed in. Tap to sign in and sync']:s.error?['warn',s.error]:s.dirty?['busy','Saving…']:['ok','Updated '+(s.lastSync?ago(s.lastSync):'…')];
+function updLine(){const s=store,[c,t]=!s.configured?['','Saved on this device only']:!s.signedIn?['warn','Not signed in. Tap to sign in and sync']:s.error?['warn',s.error]:s.dirty?['busy',s.checked?'Saving…':'Checking…']:['ok','Updated '+(s.lastSync?ago(s.lastSync):'…')];
 return `<button type="button" class="upd ${c}" id="upd"><span>${esc(t)}</span>${s.signedIn?svg('<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>'):''}</button>`}
 const edge=(attr,c,l,sm,v)=>`<li><button ${attr} style="--c:${c}"><span class="el">${l}<small>${sm}</small></span><b class="num">${v}</b>${chev}</button></li>`;
 const head=(t,tab)=>`<div class="shead"><h3>${t}</h3>${tab?`<button type="button" data-tab="${tab}">View all${chev}</button>`:''}</div>`;
@@ -632,8 +632,8 @@ if(bioOK===false){$('er').textContent='This device has no Face ID / fingerprint 
 await lockSetup();toast('Face ID lock is on',1)}settingsSheet()}catch(e){$('er').textContent=bioErr(e)}};
 if($('lockRedo'))$('lockRedo').onclick=async()=>{$('er').textContent='';try{await lockSetup();toast('Face ID set up again on this device',1);settingsSheet()}catch(e){$('er').textContent=bioErr(e)}};
 if($('cf'))$('cf').onsubmit=async e=>{e.preventDefault();const f=$('cf').elements;if(!/^https:\/\/.+/.test(f.url.value.trim())||f.key.value.trim().length<20){$('er').textContent='Check the URL and key.';return}
-setConfig({url:f.url.value,anonKey:f.key.value});await store.connect();settingsSheet()};
-if($('unconf'))$('unconf').onclick=async()=>{setConfig(null);await store.connect();settingsSheet()};
+setConfig({url:f.url.value,anonKey:f.key.value});store.open();await store.connect();settingsSheet()};
+if($('unconf'))$('unconf').onclick=async()=>{setConfig(null);store.open();await store.connect();settingsSheet()};
 if($('sf')){const authMsg=err=>{const m=String(err&&err.message||'');
 if(/invalid login/i.test(m))return 'Wrong email or password. First time on this account? Tap Create account.';
 if(/not confirmed/i.test(m))return 'Confirm your email first: open the email from Supabase and tap its link, then sign in here.';
@@ -667,7 +667,7 @@ try{navigator.clipboard.writeText(text).then(()=>toast(msg||'Copied',1),fb)}catc
 
 /* ---------- sync & phone inbox ---------- */
 function setStatus(t,kind){const c={ok:'#1fa055',local:'#e58a00',busy:'#e58a00',warn:'#e23b4e',error:'#e23b4e'}[kind]||'#8a93b8';
-sync(t||(!store.configured?'On this device':!store.signedIn?'Not signed in':store.error?'Not synced':store.dirty?'Saving…':'Synced'),kind?c:store.signedIn&&!store.error&&!store.dirty?'#1fa055':c)}
+sync(t||(!store.configured?'On this device':!store.signedIn?'Not signed in':store.error?'Not synced':!store.checked?'Checking…':store.dirty?'Saving…':'Synced'),kind?c:!store.signedIn?c:store.error?'#e23b4e':store.checked&&!store.dirty?'#1fa055':'#e58a00')}
 async function syncNow(){if(!store.signedIn)return false;const ok=await store.sync();checkInbox();return ok}
 function refreshInboxBadge(n){const b=$('inboxBtn');b.hidden=!n;b.textContent=n+' new alert'+(n===1?'':'s')}
 let inboxRows=[];
@@ -691,7 +691,7 @@ let pwPrompt=false;
 try{const h=location.hash.slice(1);if(['home','money','budget','bills'].includes(h))view=h;else if(SEC[h]){view=h;lsec=h}}catch(e){}
 {const local=store.loadLocal();st=norm(local);const k=Object.keys(seedFiles)[0];
 if(!local&&k)seedFiles[k]().then(d=>{if(isBlank(store.loadLocal())){st=norm(d);persist();render()}}).catch(()=>{})}
-setStatus();render();handleLinks();
+store.open();$('askBtn').hidden=!store.signedIn;setStatus();render();handleLinks();
 $('micBtn').hidden=!SR;setEye();
 $('eyeBtn').onclick=toggleEye;$('unlockBtn').onclick=tryUnlock;
 $('lockPw').onclick=()=>{$('lockPwF').hidden=false;$('lockPwF').elements.pw.focus()};

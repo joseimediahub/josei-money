@@ -49,6 +49,7 @@ export class Store {
     this.onStatus = onStatus; this.onAuth = onAuth;
     this.sb = null; this.user = null; this.error = '';
     this.timer = null; this.fails = 0;
+    this.checked = false; // true once a sync has worked since the app was opened
     const table = () => this.sb.from('ledgers'), uid = () => this.user.id;
     const ok = r => { if (r.error) throw r.error; return r.data; };
     this.engine = new SyncEngine({
@@ -72,21 +73,42 @@ export class Store {
   get lastSync() { return this.engine.meta().syncedAt || 0; }
   get dirty() { return this.engine.dirty; }
 
-  /** Connect to Supabase if configured. Returns true when signed in. */
-  async connect() {
+  /**
+   * The person signed in on this device, from the saved sign-in. Known straight away and still known while the cloud
+   * can't be reached, so an outage never looks like being signed out. Supabase removes it on a real sign-out.
+   */
+  savedUser() { const v = read(this.authKey, null); return (v && v.user) || null; }
+
+  /** Set up the connection (no internet needed). */
+  open() {
     const conf = getConfig();
-    if (!conf) { this.sb = null; this.user = null; return false; }
+    this.sb = null; this.user = null;
+    if (!conf) return;
     try {
-      this.sb = createClient(conf.url, conf.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }, global: { fetch: timedFetch } });
-      const { data } = await this.sb.auth.getSession();
-      this.user = data.session ? data.session.user : null;
+      this.authKey = 'sb-' + new URL(conf.url).hostname.split('.')[0] + '-auth-token';
+      this.sb = createClient(conf.url, conf.anonKey, { auth: { storageKey: this.authKey, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }, global: { fetch: timedFetch } });
+      this.user = this.savedUser();
       // Signed in or out later (another tab, an email link, back online, or the sign-in ran out).
       this.sb.auth.onAuthStateChange((_, session) => {
-        const was = this.user && this.user.id; this.user = session ? session.user : null;
+        const was = this.user && this.user.id; this.user = session ? session.user : this.savedUser();
         if (was !== (this.user && this.user.id)) setTimeout(() => this.onAuth(this.signedIn), 0);
       });
     } catch { this.sb = null; this.user = null; }
+  }
+
+  /** Make sure the sign-in is still good, renewing it if needed. Throws when the cloud can't be reached. */
+  async checkSession() {
+    const { data, error } = await this.sb.auth.getSession();
+    this.user = data.session ? data.session.user : this.savedUser();
+    if (!data.session && this.user) throw error || new Error('Failed to fetch');
     return !!this.user;
+  }
+
+  /** Connect to Supabase if configured. Returns true when signed in. */
+  async connect() {
+    if (!this.sb) this.open();
+    if (this.sb) try { await this.checkSession(); } catch { /* sync() says why */ }
+    return this.signedIn;
   }
   get configured() { return !!this.sb; }
   get signedIn() { return !!this.user; }
@@ -119,7 +141,11 @@ export class Store {
     return false;
   }
   /** Signs out on this device only. Your other devices stay signed in. */
-  async signOut() { if (this.sb) await this.sb.auth.signOut({ scope: 'local' }); this.user = null; }
+  async signOut() {
+    if (this.sb) await this.sb.auth.signOut({ scope: 'local' });
+    try { localStorage.removeItem(this.authKey); } catch { /* ignore */ }
+    this.user = null; this.error = '';
+  }
 
   /** Save on this device now, and to the cloud shortly after. */
   save(state) {
@@ -136,8 +162,9 @@ export class Store {
     if (!this.signedIn) return false;
     clearTimeout(this.timer);
     try {
+      if (!await this.checkSession()) { this.onStatus('Not signed in', 'local'); return false; }
       await this.engine.sync();
-      this.fails = 0; this.error = '';
+      this.fails = 0; this.error = ''; this.checked = true;
       this.onStatus('Synced', 'ok');
       return true;
     } catch (e) {

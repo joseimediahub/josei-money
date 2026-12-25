@@ -1,19 +1,19 @@
 // Storage: always saves on this device first (works offline), then syncs to
 // Supabase when an account is set up and signed in, so iPhone, iPad and PC match.
 import { createClient } from '@supabase/supabase-js';
+import { SyncEngine } from './sync.js';
 
-const DATA_KEY = 'josei-money-v1';
-const META_KEY = 'josei-money-meta';     // { updatedAt, syncedAt }
-const CONF_KEY = 'josei-money-config';   // { url, anonKey } typed in Settings
+const CONF_KEY = 'josei-money-config';   // { url, anonKey } typed in Settings (only when the app was built without them)
 
 const read = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
+/** The online app's own project always wins, so an old address typed on one device can't leave it on another project. */
+export const builtIn = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
 export function getConfig() {
+  if (builtIn) return { url: import.meta.env.VITE_SUPABASE_URL, anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY };
   const saved = read(CONF_KEY, null);
-  if (saved && saved.url && saved.anonKey) return saved;
-  const url = import.meta.env.VITE_SUPABASE_URL, anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  return url && anonKey ? { url, anonKey } : null;
+  return saved && saved.url && saved.anonKey ? saved : null;
 }
 export function setConfig(c) {
   if (!c) { try { localStorage.removeItem(CONF_KEY); } catch { /* ignore */ } return; }
@@ -25,28 +25,66 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Give up on a stuck connection, so it can never block the next try. */
+function timedFetch(url, opts = {}) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), String(url).includes('/functions/') ? 90000 : 20000);
+  if (opts.signal) opts.signal.addEventListener('abort', () => c.abort());
+  return fetch(url, { ...opts, signal: c.signal }).finally(() => clearTimeout(t));
+}
+
+/** Say in plain words why a sync didn't work. */
+export function whyFailed(e, online = navigator.onLine) {
+  const m = [e && e.message, e && e.code].filter(Boolean).join(' ') || String(e);
+  if (!online) return 'You’re offline. It will sync when the internet is back.';
+  if (/JWT|401|not authenticated|session/i.test(m)) return 'Your sign-in has ended. Sign in again in Settings.';
+  if (/permission denied|row-level security|42501/i.test(m)) return 'The database refused access. Run supabase/schema.sql again.';
+  if (/relation|does not exist|PGRST205|schema cache/i.test(m)) return 'The database tables are missing. Run supabase/schema.sql.';
+  if (/storage space/i.test(m)) return m + '.';
+  if (/fetch|network|load failed|abort|timed? ?out|\b5\d\d\b/i.test(m)) return 'Can’t reach the cloud. If this lasts, the Supabase project may be paused: open supabase.com and restore it.';
+  return m;
+}
+
 export class Store {
-  constructor({ onStatus = () => {} } = {}) {
-    this.onStatus = onStatus;
-    this.sb = null;
-    this.user = null;
-    this.timer = null;
-    this.pushing = false;
-    this.pending = null;
+  constructor({ onStatus = () => {}, onState = () => {}, onAuth = () => {} } = {}) {
+    this.onStatus = onStatus; this.onAuth = onAuth;
+    this.sb = null; this.user = null; this.error = '';
+    this.timer = null; this.fails = 0;
+    const table = () => this.sb.from('ledgers'), uid = () => this.user.id;
+    const ok = r => { if (r.error) throw r.error; return r.data; };
+    this.engine = new SyncEngine({
+      storage: localStorage, onState,
+      remote: {
+        acct: () => getConfig().url + '|' + uid(),
+        peek: async () => (ok(await table().select('updated_at').eq('user_id', uid()).maybeSingle()) || {}).updated_at,
+        get: async () => ok(await table().select('data, updated_at').eq('user_id', uid()).maybeSingle()),
+        insert: async data => {
+          const r = await table().insert({ user_id: uid(), data, updated_at: new Date().toISOString() }).select('updated_at');
+          return r.error && r.error.code === '23505' ? null : ok(r)[0].updated_at;
+        },
+        // Saves only if nobody else saved since we looked.
+        update: async (data, was) => (ok(await table().update({ data, updated_at: new Date().toISOString() }).eq('user_id', uid()).eq('updated_at', was).select('updated_at'))[0] || {}).updated_at || null,
+      },
+    });
   }
 
   /** Data saved on this device (or null on first run). */
-  loadLocal() { return read(DATA_KEY, null); }
-  meta() { return read(META_KEY, { updatedAt: 0, syncedAt: 0 }); }
+  loadLocal() { return this.engine.load(); }
+  get lastSync() { return this.engine.meta().syncedAt || 0; }
+  get dirty() { return this.engine.dirty; }
 
   /** Connect to Supabase if configured. Returns true when signed in. */
   async connect() {
     const conf = getConfig();
     if (!conf) { this.sb = null; this.user = null; return false; }
     try {
-      this.sb = createClient(conf.url, conf.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+      this.sb = createClient(conf.url, conf.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }, global: { fetch: timedFetch } });
       const { data } = await this.sb.auth.getSession();
       this.user = data.session ? data.session.user : null;
+      // Signed in or out later (another tab, an email link, back online, or the sign-in ran out).
+      this.sb.auth.onAuthStateChange((_, session) => {
+        const was = this.user && this.user.id; this.user = session ? session.user : null;
+        if (was !== (this.user && this.user.id)) setTimeout(() => this.onAuth(this.signedIn), 0);
+      });
     } catch { this.sb = null; this.user = null; }
     return !!this.user;
   }
@@ -80,85 +118,36 @@ export class Store {
     if (data.session) { this.user = data.user; return true; }
     return false;
   }
-  async signOut() { if (this.sb) await this.sb.auth.signOut(); this.user = null; }
+  /** Signs out on this device only. Your other devices stay signed in. */
+  async signOut() { if (this.sb) await this.sb.auth.signOut({ scope: 'local' }); this.user = null; }
 
   /** Save on this device now, and to the cloud shortly after. */
   save(state) {
-    const ok = write(DATA_KEY, state);
-    const m = this.meta(); m.updatedAt = Date.now(); write(META_KEY, m);
-    if (!this.signedIn) { this.onStatus(ok ? 'Saved on this device' : 'Could not save', ok ? 'local' : 'error'); return; }
-    this.pending = state;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.push(), 600);
+    const ok = this.engine.save(state);
+    if (!ok) { this.onStatus('Could not save', 'error'); return; }
+    if (!this.signedIn) { this.onStatus(this.configured ? 'Not signed in' : 'Saved on this device', 'local'); return; }
     this.onStatus('Saving…', 'busy');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.sync(), 500);
   }
 
-  async push() {
-    if (!this.signedIn || !this.pending || this.pushing) return;
-    this.pushing = true;
-    let state = this.pending; this.pending = null;
+  /** Send and fetch changes. Returns true when this device and the cloud match. */
+  async sync() {
+    if (!this.signedIn) return false;
+    clearTimeout(this.timer);
     try {
-      let done = false;
-      for (let tries = 0; tries < 5 && !done; tries++) {
-        const { data: cur, error: e1 } = await this.sb.from('ledgers').select('data, updated_at').eq('user_id', this.user.id).maybeSingle();
-        if (e1) throw e1;
-        // Another phone or the tablet saved since this device last synced: combine, don't overwrite.
-        if (cur && this.merge && Date.parse(cur.updated_at) > (this.meta().syncedAt || 0)) {
-          state = this.merge(cur.data, state);
-          write(DATA_KEY, state);
-          if (this.onMerged) this.onMerged(state);
-        }
-        const at = new Date().toISOString();
-        const res = cur
-          // Only saves if nobody else saved in the meantime; otherwise go round again and combine.
-          ? await this.sb.from('ledgers').update({ data: state, updated_at: at }).eq('user_id', this.user.id).eq('updated_at', cur.updated_at).select('user_id')
-          : await this.sb.from('ledgers').insert({ user_id: this.user.id, data: state, updated_at: at }).select('user_id');
-        if (res.error) { if (!cur && res.error.code === '23505') continue; throw res.error; }
-        if (res.data && res.data.length) {
-          done = true;
-          const m = this.meta(); m.syncedAt = Date.parse(at); write(META_KEY, m);
-        }
-      }
-      if (!done) { // fallback: plain save of the already-combined copy (never worse than before)
-        const at = new Date().toISOString();
-        const { error } = await this.sb.from('ledgers').upsert({ user_id: this.user.id, data: state, updated_at: at });
-        if (error) throw error;
-        const m = this.meta(); m.syncedAt = Date.parse(at); write(META_KEY, m);
-      }
+      await this.engine.sync();
+      this.fails = 0; this.error = '';
       this.onStatus('Synced', 'ok');
-    } catch {
-      this.pending = this.pending || state;
-      this.onStatus(navigator.onLine ? 'Sync failed, will retry' : 'Offline, saved on this device', 'warn');
-      setTimeout(() => this.push(), 15000);
-    } finally {
-      this.pushing = false;
-      if (this.pending) this.push();
+      return true;
+    } catch (e) {
+      this.error = whyFailed(e);
+      this.onStatus(navigator.onLine ? 'Not synced' : 'Offline', 'warn');
+      // Try again after 5s, 10s, 20s… up to 5 minutes.
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.sync(), Math.min(300000, 5000 * 2 ** this.fails++));
+      return false;
     }
-  }
-
-  get dirty() { return !!this.pending || this.pushing; }
-
-  /**
-   * Fetch the cloud copy. Returns { data, newer } where newer says the cloud copy
-   * is newer than this device's last change (so it should replace local).
-   */
-  async pull() {
-    if (!this.signedIn) return null;
-    const { data, error } = await this.sb.from('ledgers').select('data, updated_at').eq('user_id', this.user.id).maybeSingle();
-    if (error) throw error;
-    if (!data) return { data: null, newer: false };
-    const remoteAt = Date.parse(data.updated_at);
-    const m = this.meta();
-    const newer = remoteAt > (m.updatedAt || 0) || !m.updatedAt;
-    const unsynced = m.syncedAt && m.updatedAt > m.syncedAt;
-    const local = read(DATA_KEY, null);
-    if (remoteAt > (m.syncedAt || 0) && unsynced && local && this.merge) {
-      const merged = this.merge(data.data, local);
-      write(DATA_KEY, merged); m.syncedAt = remoteAt; m.updatedAt = Date.now(); write(META_KEY, m);
-      return { data: merged, newer: true, merged: true };
-    }
-    if (newer) { write(DATA_KEY, data.data); m.updatedAt = remoteAt; m.syncedAt = remoteAt; write(META_KEY, m); }
-    return { data: data.data, newer };
   }
 
   /** SMS alerts sent in by the iPhone Shortcut, not yet added. */

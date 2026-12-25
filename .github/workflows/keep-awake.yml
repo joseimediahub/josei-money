@@ -1,0 +1,20 @@
+# Free Supabase projects are paused after about a week without use, and then nothing syncs.
+# This asks the database for the time every two days. It reads no money data and uses only the public key.
+# If it fails, GitHub emails you: the project is probably paused (supabase.com → Restore project).
+name: Keep the database awake
+
+on:
+  schedule:
+    - cron: '17 6 */2 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl --fail --silent --show-error --retry 3 --max-time 30 -X POST "$URL/rest/v1/rpc/keep_awake" -H "apikey:$KEY" -H "content-type:application/json" -d '{}'
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}

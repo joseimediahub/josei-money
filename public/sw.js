@@ -1,6 +1,6 @@
 // Offline support: the app opens without internet; money you log is saved on the
 // device and syncs when you're back online. Bump VERSION to force an update.
-const VERSION = 'jm-v1';
+const VERSION = 'jm-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

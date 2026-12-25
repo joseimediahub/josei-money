@@ -41,5 +41,16 @@ drop policy if exists "own keys" on public.inbox_keys;
 create policy "own keys" on public.inbox_keys
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- 4. Access rights. Newer Supabase projects do not give the app these automatically, and without them
+--    every sync is refused. Row-level security above still limits each person to their own rows.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on public.ledgers, public.inbox, public.inbox_keys to authenticated, service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+revoke truncate on public.ledgers, public.inbox, public.inbox_keys from anon, authenticated;
+
+-- 5. Called every two days by .github/workflows/keep-awake.yml so the free project isn't paused. Returns only the time.
+create or replace function public.keep_awake() returns timestamptz language sql stable set search_path = '' as 'select now()';
+grant execute on function public.keep_awake() to anon;
+
 -- Tidy-up: delete confirmed inbox messages older than 30 days (run any time)
 -- delete from public.inbox where processed and created_at < now() - interval '30 days';

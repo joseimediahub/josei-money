@@ -14,7 +14,7 @@ const N=[['name','Client / job','text'],['amt','Amount (GH₵)','num'],['note','
 const Q=[['name','Item','text'],['qty','Qty','num'],['price','Unit price (GH₵)','num'],['note','Notes','text']];
 const qv=x=>(+x.qty||0)*(+x.price||0);
 const SEC={
-cashIn:{t:'Cash in',sub:'Money expected from clients and jobs. Tick an entry once it is received.',f:N,v:x=>+x.amt||0,add:'New income'},
+cashIn:{t:'Cash in',sub:'Tick a job when the money comes in.',f:N,v:x=>+x.amt||0,add:'New income'},
 toPay:{t:'To pay',sub:'People and obligations. Remaining = total − paid.',f:[['name','Who / what','text'],['total','Total (GH₵)','num'],['paid','Paid so far (GH₵)','num'],['note','Notes','text']],v:x=>(+x.total||0)-(+x.paid||0),add:'New payment owed'},
 equip:{t:'Equipment',sub:'Active gear purchases. Line total = qty × unit price.',f:Q,v:qv,add:'New equipment'},
 hold:{t:'On hold',sub:'Paused purchases. Not counted in the balance until moved to Equipment.',f:Q,v:qv,add:'New on-hold item'},
@@ -189,12 +189,16 @@ ${readOnly?'':'<div class="btns" style="margin:-2px 0 16px"><button class="btn p
 ${shown.length?`<div class="bgrid">${shown.map(c=>{const b=st.budgets[c.k]||0,over=b&&c.v>b;return `<button class="tile btile ${over?'over':''}" style="--c:${c.c}" data-bcat="${c.k}"><span class="tl">${c.l}</span><span class="tv num" style="font-size:22px">${fmt0(c.v)}</span><span class="tm">${b?(over?'Over by '+fmt0(c.v-b):fmt0(b-c.v)+' left of '+fmt0(b)):'No budget'}</span><span class="bb"><i style="width:${b?Math.min(100,c.v/b*100):0}%"></i></span></button>`}).join('')}</div>`:''}`;
 }
 
+/** Finished entries: jobs received, debts paid in full. They stay in the totals but sit in a closed section below the list. */
+const isDone=(k,x)=>k==='cashIn'?!!x.got:k==='toPay'&&+x.total>0&&SEC.toPay.v(x)<=0;
+let doneOpen=false;
 function ledgerView(){const k=lsec;
-return `<div class="chips">${ORDER.map(s=>`<button data-sec="${s}" aria-pressed="${s===k}">${SEC[s].t} <small style="opacity:.7">${st[s].length}</small></button>`).join('')}</div>${listHead(k)}<div id="lb">${listBody(k)}</div>${readOnly?'':`<div class="btns"><button class="btn pri" id="addRow">+ ${SEC[k].add}</button></div>`}`}
+return `<div class="chips">${ORDER.map(s=>`<button data-sec="${s}" aria-pressed="${s===k}">${SEC[s].t} <small style="opacity:.7">${st[s].filter(x=>!isDone(s,x)).length}</small></button>`).join('')}</div>${listHead(k)}<div id="lb">${listBody(k)}</div>${readOnly?'':`<div class="btns"><button class="btn pri" id="addRow">+ ${SEC[k].add}</button></div>`}`}
 function listHead(k){const s=SEC[k];let right='';
 if(k==='toPay'){const t=st.toPay.reduce((a,x)=>a+(+x.total||0),0),p=st.toPay.reduce((a,x)=>a+(+x.paid||0),0);right=`<div class="tot"><span>Remaining</span><b>${fmt0(t-p)}</b><span>Total ${fmt0(t)} · Paid ${fmt0(p)}</span></div>`}
 else if(k==='pending')right=`<div class="tot"><span>Not yet delivered</span><b>${st.pending.filter(x=>!x.done).length}</b></div>`;
-else right=`<div class="tot"><span>Total</span><b>${fmt0(tot(k))}</b>${k==='cashIn'?`<span>Received ${fmt0(totals().rec)}</span>`:''}</div>`;
+else if(k==='cashIn'){const t=tot(k),r=totals().rec;right=`<div class="tot"><span>Still to collect</span><b>${fmt0(t-r)}</b><span>Total ${fmt0(t)} · Received ${fmt0(r)}</span></div>`}
+else right=`<div class="tot"><span>Total</span><b>${fmt0(tot(k))}</b></div>`;
 return `<div class="lhead"><div><h2>${s.t}</h2><p class="sub">${s.sub}</p></div>${right}</div><input class="search" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}…" value="${esc(q)}" aria-label="Search">`}
 function row(k,x){const tk=k==='cashIn'||k==='pending',on=!!(k==='cashIn'?x.got:x.done);
 const tick=tk?`<button class="tick" data-tick="${esc(x.id)}" aria-pressed="${on}" aria-label="${k==='cashIn'?'Received':'Delivered'}" ${readOnly?'disabled':''}><span>${on?'✓':''}</span></button>`:'';
@@ -208,8 +212,8 @@ function listBody(k){const qq=q.trim().toLowerCase(),items=st[k].filter(x=>!qq||
 if(!st[k].length)return `<div class="list"><p class="empty">Nothing here yet.</p></div>`;
 if(!items.length)return `<div class="list"><p class="empty">No match for “${esc(q)}”.</p></div>`;
 if(k==='pending'){const g={};items.forEach(x=>(g[x.item||'Other']=g[x.item||'Other']||[]).push(x));return Object.keys(g).map(n=>`<div class="group">${esc(n)}s</div><ul class="list">${g[n].map(x=>row(k,x)).join('')}</ul>`).join('')}
-if(k==='toPay'){const done=items.filter(x=>+x.total>0&&SEC.toPay.v(x)<=0),open_=items.filter(x=>!done.includes(x)),ul=a=>`<ul class="list">${a.map(x=>row(k,x)).join('')}</ul>`;
-return (open_.length?ul(open_):'<div class="list"><p class="empty">Nothing left to pay.</p></div>')+(done.length?`<div class="group"><span>Paid in full</span><span>${done.length}</span></div>${ul(done)}`:'')}
+if(k==='toPay'||k==='cashIn'){const pay=k==='toPay',done=items.filter(x=>isDone(k,x)),open_=items.filter(x=>!done.includes(x)),ul=a=>`<ul class="list">${a.map(x=>row(k,x)).join('')}</ul>`;
+return (open_.length?ul(open_):'<div class="list"><p class="empty">Nothing left to '+(pay?'pay':'collect')+'.</p></div>')+(done.length?`<details class="fin" ${doneOpen||qq?'open':''}><summary><span>${pay?'Paid in full':'Received'} (${done.length})</span><span>${fmt0(done.reduce((a,x)=>a+(+(pay?x.total:x.amt)||0),0))}</span></summary>${ul(done)}</details>`:'')}
 return `<ul class="list">${items.map(x=>row(k,x)).join('')}</ul>`}
 function render(){
 const nv=SEC[view]?'ledger':view==='bills'?'budget':view;
@@ -582,6 +586,7 @@ if(C('#goalBtn')||C('#goalBtn2')){if(readOnly)return;oneField('Your goal','Net b
 if(C('#month')){oneField('Rename ledger month','Month label',st.month,v=>change(()=>st.month=v,'Renamed'));return}
 if(C('#csv')){const s=csv();const fb=()=>{open(`<h2 id="shT">Copy as CSV</h2><p class="sub">Select all and copy, then paste into Excel or Google Sheets.</p><textarea rows="10" readonly style="margin-top:12px;font-size:13px">${esc(s)}</textarea><div class="btns"><button class="btn" id="cx">Close</button></div>`);$('cx').onclick=close};try{navigator.clipboard.writeText(s).then(()=>toast('Copied, paste into Excel or Sheets',1),fb)}catch(_){fb()}return}
 });
+document.addEventListener('toggle',e=>{if(e.target.matches?.('details.fin')&&!q.trim())doneOpen=e.target.open},true);
 document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;$('lb').innerHTML=listBody(lsec)}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('ov').classList.contains('on')){askCtl?.abort();close()}});
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if((['home','money','budget','bills'].includes(h)||SEC[h])&&h!==view)go(h)});
